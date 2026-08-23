@@ -8,9 +8,37 @@ module ::AccountSecurity
       module_function
 
       MUTEX_KEY = "account-security-feed-sync-abuseipdb-blacklist"
+      ALLOWED_SYNC_INTERVAL_HOURS = [8, 12, 24].freeze
+      DEFAULT_SYNC_INTERVAL_HOURS = 8
+      HEALTH_GRACE_PERIOD = 2.hours
 
-      def sync!
-        DistributedMutex.synchronize(MUTEX_KEY, validity: 90) { sync_locked! }
+      def sync_interval_hours
+        configured = SiteSetting.account_security_blacklist_sync_interval_hours.to_i
+        ALLOWED_SYNC_INTERVAL_HOURS.include?(configured) ? configured : DEFAULT_SYNC_INTERVAL_HOURS
+      end
+
+      def sync_interval
+        sync_interval_hours.hours
+      end
+
+      def health_max_age
+        sync_interval + HEALTH_GRACE_PERIOD
+      end
+
+      def sync_due?(snapshot = nil, now: Time.zone.now)
+        snapshot ||= FeedSnapshot.find_by(source: "abuseipdb_blacklist")
+        return true if snapshot.blank?
+
+        last_attempt_at = [snapshot.fetched_at, snapshot.updated_at].compact.max
+        last_attempt_at.blank? || last_attempt_at <= now - sync_interval
+      end
+
+      def sync!(only_if_due: false)
+        DistributedMutex.synchronize(MUTEX_KEY, validity: 90) do
+          next({ success: false, skipped: "not_due" }) if only_if_due && !sync_due?
+
+          sync_locked!
+        end
       rescue StandardError => e
         mark_failure!(e.class.to_s)
         Rails.logger.warn("[account_security] AbuseIPDB blacklist sync failed class=#{e.class}")

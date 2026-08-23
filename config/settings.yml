@@ -166,6 +166,17 @@ plugins:
     default: true
     client: false
 
+  account_security_blacklist_sync_interval_hours:
+    default: "8"
+    type: enum
+    choices:
+      - "8"
+      - "12"
+      - "24"
+    client: false
+    depends_on:
+      - account_security_blacklist_sync_enabled
+
   account_security_tor_feed_enabled:
     default: true
     client: false

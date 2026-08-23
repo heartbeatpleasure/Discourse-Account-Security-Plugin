@@ -11,6 +11,7 @@ RSpec.describe AccountSecurity::Health do
     SiteSetting.account_security_abuseipdb_api_key = "test-key"
     SiteSetting.account_security_tor_feed_enabled = true
     SiteSetting.account_security_blacklist_sync_enabled = true
+    SiteSetting.account_security_blacklist_sync_interval_hours = "8"
     SiteSetting.account_security_staff_notifications_enabled = false
     SiteSetting.account_security_account_correlation_enabled = false
   end
@@ -22,6 +23,23 @@ RSpec.describe AccountSecurity::Health do
 
     expect(status).to eq("degraded")
     expect(reason).to eq("abuseipdb_blacklist_never_synced")
+  end
+
+  it "uses the configured blacklist interval plus the existing two-hour health grace" do
+    SiteSetting.account_security_blacklist_sync_interval_hours = "24"
+    tor = FeedState.new(Time.zone.now, "healthy")
+    blacklist = FeedState.new(25.hours.ago, "healthy")
+
+    status, reason = described_class.overall_state(nil, tor, blacklist, { state: "closed" })
+
+    expect(status).to eq("healthy")
+    expect(reason).to be_nil
+
+    blacklist.fetched_at = 27.hours.ago
+    status, reason = described_class.overall_state(nil, tor, blacklist, { state: "closed" })
+
+    expect(status).to eq("degraded")
+    expect(reason).to eq("abuseipdb_blacklist_stale")
   end
 
   it "reports missing notification groups when staff notifications are enabled" do

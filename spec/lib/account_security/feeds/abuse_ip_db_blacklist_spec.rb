@@ -5,6 +5,52 @@ require "rails_helper"
 RSpec.describe AccountSecurity::Feeds::AbuseIpDbBlacklist do
   before do
     SiteSetting.account_security_abuseipdb_api_key = "test-key"
+    SiteSetting.account_security_blacklist_sync_interval_hours = "8"
+  end
+
+  it "uses the configured supported synchronization interval" do
+    SiteSetting.account_security_blacklist_sync_interval_hours = "12"
+
+    expect(described_class.sync_interval_hours).to eq(12)
+    expect(described_class.sync_interval).to eq(12.hours)
+    expect(described_class.health_max_age).to eq(14.hours)
+  end
+
+  it "falls back safely to eight hours for an unexpected interval value" do
+    allow(SiteSetting).to receive(:account_security_blacklist_sync_interval_hours).and_return("5")
+
+    expect(described_class.sync_interval_hours).to eq(8)
+  end
+
+  it "does not consider a feed due again until the interval has elapsed since the last attempt" do
+    now = Time.zone.now
+    snapshot = AccountSecurity::FeedSnapshot.create!(
+      source: "abuseipdb_blacklist",
+      fetched_at: now - 1.day,
+      status: "error",
+      updated_at: now - 7.hours,
+    )
+
+    expect(described_class.sync_due?(snapshot, now: now)).to eq(false)
+
+    snapshot.update_columns(updated_at: now - 8.hours)
+    expect(described_class.sync_due?(snapshot.reload, now: now)).to eq(true)
+  end
+
+  it "skips a scheduled-mode synchronization inside the mutex when it is not due" do
+    now = Time.zone.now
+    AccountSecurity::FeedSnapshot.create!(
+      source: "abuseipdb_blacklist",
+      fetched_at: now - 1.hour,
+      status: "healthy",
+    )
+    provider = instance_double(AccountSecurity::Providers::AbuseIpDb)
+    allow(AccountSecurity::Providers::AbuseIpDb).to receive(:new).and_return(provider)
+    expect(provider).not_to receive(:blacklist)
+
+    result = described_class.sync!(only_if_due: true)
+
+    expect(result).to include(success: false, skipped: "not_due")
   end
 
   it "preserves the last good local blacklist when the provider request fails" do

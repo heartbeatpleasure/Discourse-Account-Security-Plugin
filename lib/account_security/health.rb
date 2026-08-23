@@ -11,6 +11,7 @@ module ::AccountSecurity
       usage = ProviderUsage.find_by(provider: "abuseipdb", endpoint: "check")
       tor = FeedSnapshot.find_by(source: "tor")
       blacklist = FeedSnapshot.find_by(source: "abuseipdb_blacklist")
+      blacklist_max_age = Feeds::AbuseIpDbBlacklist.health_max_age
       circuit = CircuitBreaker.state
       correlation = correlation_health
       status, reason = overall_state(usage, tor, blacklist, circuit, correlation)
@@ -38,7 +39,7 @@ module ::AccountSecurity
         circuit_breaker: circuit,
         feeds: {
           tor: serialize_feed(tor, 2.hours),
-          abuseipdb_blacklist: serialize_feed(blacklist, 8.hours),
+          abuseipdb_blacklist: serialize_feed(blacklist, blacklist_max_age),
         },
         local_network_context: NetworkContext.database_status,
         correlation: correlation,
@@ -136,8 +137,9 @@ module ::AccountSecurity
       if SiteSetting.account_security_tor_feed_enabled && stale_feed?(tor, 2.hours)
         return ["degraded", feed_reason("tor", tor, 2.hours)]
       end
-      if SiteSetting.account_security_blacklist_sync_enabled && stale_feed?(blacklist, 8.hours)
-        return ["degraded", feed_reason("abuseipdb_blacklist", blacklist, 8.hours)]
+      blacklist_max_age = Feeds::AbuseIpDbBlacklist.health_max_age
+      if SiteSetting.account_security_blacklist_sync_enabled && stale_feed?(blacklist, blacklist_max_age)
+        return ["degraded", feed_reason("abuseipdb_blacklist", blacklist, blacklist_max_age)]
       end
       if SiteSetting.account_security_staff_notifications_enabled && IncidentNotifier.notification_group_names.empty?
         return ["degraded", "notification_groups_missing"]
