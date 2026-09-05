@@ -64,4 +64,44 @@ RSpec.describe AccountSecurity::AssessmentService do
       "local_blacklist" => true,
     )
   end
+
+  it "persists a successful provider lookup before releasing the per-IP mutex" do
+    quota = AccountSecurity::QuotaManager::Decision.new(allowed: true, reason: nil)
+    provider_result = AccountSecurity::Providers::AbuseIpDb::Result.new(
+      success: true,
+      status: 200,
+      data: {
+        "ipAddress" => "8.8.8.8",
+        "abuseConfidenceScore" => 12,
+        "totalReports" => 1,
+        "numDistinctUsers" => 1,
+        "isTor" => false,
+        "isWhitelisted" => false,
+      },
+    )
+    provider = instance_double(AccountSecurity::Providers::AbuseIpDb)
+    allow(AccountSecurity::QuotaManager).to receive(:authorize).and_return(quota)
+    allow(AccountSecurity::Providers::AbuseIpDb).to receive(:new).and_return(provider)
+    expect(provider).to receive(:check).with("8.8.8.8").once.and_return(provider_result)
+
+    first_lock = true
+    nested_result = nil
+    allow(DistributedMutex).to receive(:synchronize) do |key, **_options, &block|
+      result = block.call
+      if first_lock && key.start_with?("account-security-abuseipdb-check-")
+        first_lock = false
+        nested_result = described_class.call(ip: "8.8.8.8", trigger: "login")
+      end
+      result
+    end
+
+    result = described_class.call(ip: "8.8.8.8", trigger: "login")
+
+    expect(result.success).to eq(true)
+    expect(result.source).to eq("abuseipdb")
+    expect(nested_result&.success).to eq(true)
+    expect(nested_result&.source).to eq("cache")
+    expect(AccountSecurity::IpIntelligence.find_by(ip_address: "8.8.8.8")).to be_present
+  end
+
 end

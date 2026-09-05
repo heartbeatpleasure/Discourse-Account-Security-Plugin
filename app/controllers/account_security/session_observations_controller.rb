@@ -6,6 +6,15 @@ module ::AccountSecurity
     requires_login
 
     def create
+      # This endpoint records browser/session continuity evidence. Require the
+      # normal Discourse auth cookie and reject API/User-API authentication.
+      # A shared-session header can also produce current_user, but without the
+      # auth cookie it does not establish this browser-profile continuity.
+      unless CurrentUser.has_auth_cookie?(request.env) && !is_api? && !is_user_api?
+        head :no_content
+        return
+      end
+
       RateLimiter.new(current_user, "account-security-session-observation", 12, 1.hour).performed!
 
       unless SessionObservationRecorder.enabled?

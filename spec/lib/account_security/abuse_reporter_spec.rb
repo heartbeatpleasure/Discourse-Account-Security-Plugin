@@ -58,4 +58,22 @@ RSpec.describe AccountSecurity::AbuseReporter do
 
     expect(AccountSecurity::ProviderReport.count).to eq(0)
   end
+
+  it "does not retry a persisted pending report with an ambiguous external outcome" do
+    event = create_event
+    AccountSecurity::ProviderReport.create!(
+      risk_event_id: event.id,
+      ip_address: event.ip_address,
+      provider: "abuseipdb",
+      category: "brute_force",
+      reported_by_id: admin.id,
+      status: "pending",
+    )
+    expect(AccountSecurity::Providers::AbuseIpDb).not_to receive(:new)
+
+    expect {
+      described_class.report_event!(event_id: event.id, actor: admin)
+    }.to raise_error(Discourse::InvalidParameters)
+  end
+
 end

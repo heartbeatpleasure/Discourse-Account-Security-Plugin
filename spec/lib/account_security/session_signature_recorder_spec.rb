@@ -51,4 +51,28 @@ RSpec.describe AccountSecurity::SessionSignatureRecorder do
     expect(described_class.signature_for("é" * 700)).to match(/\A[0-9a-f]{64}\z/)
   end
 
+
+  it "serializes stale concurrent-style updates and preserves the full time span" do
+    record = AccountSecurity::SessionSignature.create!(
+      user_id: user.id,
+      network_key: "8.8.8.8/32",
+      signature_hash: "c" * 64,
+      first_seen_at: Time.zone.now,
+      last_seen_at: Time.zone.now,
+      observation_count: 1,
+    )
+    stale_a = AccountSecurity::SessionSignature.find(record.id)
+    stale_b = AccountSecurity::SessionSignature.find(record.id)
+    earlier = 1.day.ago
+    later = 1.day.from_now
+
+    described_class.update_existing_record!(stale_a, later, increment_existing: true)
+    described_class.update_existing_record!(stale_b, earlier, increment_existing: true)
+
+    record.reload
+    expect(record.observation_count).to eq(3)
+    expect(record.first_seen_at).to be <= earlier
+    expect(record.last_seen_at).to be >= later
+  end
+
 end

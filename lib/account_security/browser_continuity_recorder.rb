@@ -62,32 +62,39 @@ module ::AccountSecurity
       user = User.human_users.where(staged: false).find_by(id: user_id.to_i)
       return nil if user.blank?
 
-      record = BrowserContinuity.find_or_initialize_by(user_id: user.id, token_hash: token_hash)
-      if record.new_record?
-        record.first_seen_at = observed_at
-        record.last_seen_at = observed_at
-        record.observation_count = 1
+      record = BrowserContinuity.find_by(user_id: user.id, token_hash: token_hash)
+      if record
+        update_existing_record!(record, observed_at)
       else
-        record.first_seen_at = [record.first_seen_at, observed_at].compact.min
-        record.last_seen_at = [record.last_seen_at, observed_at].compact.max
-        record.observation_count = record.observation_count.to_i + 1
+        record = BrowserContinuity.create!(
+          user_id: user.id,
+          token_hash: token_hash,
+          first_seen_at: observed_at,
+          last_seen_at: observed_at,
+          observation_count: 1,
+        )
       end
-      record.save!
 
       recalculate_related_pairs!(user.id, token_hash, observed_at) if recalculate
       record
     rescue ActiveRecord::RecordNotUnique
       retry_record = BrowserContinuity.find_by(user_id: user_id.to_i, token_hash: token_hash)
-      retry_record&.update_columns(
-        last_seen_at: [retry_record.last_seen_at, observed_at].compact.max,
-        observation_count: retry_record.observation_count.to_i + 1,
-        updated_at: Time.zone.now,
-      )
+      update_existing_record!(retry_record, observed_at) if retry_record
       recalculate_related_pairs!(user_id.to_i, token_hash, observed_at) if recalculate
       retry_record
     rescue StandardError => e
       Rails.logger.warn("[account_security] browser continuity record failed class=#{e.class}")
       nil
+    end
+
+    def update_existing_record!(record, observed_at)
+      record.with_lock do
+        record.first_seen_at = [record.first_seen_at, observed_at].compact.min
+        record.last_seen_at = [record.last_seen_at, observed_at].compact.max
+        record.observation_count = record.observation_count.to_i + 1
+        record.save!
+      end
+      record
     end
 
     def shared_summary(user_a_id, user_b_id)

@@ -54,4 +54,37 @@ RSpec.describe AccountSecurity::SessionObservationsController do
     expect(response.status).to eq(204)
   end
 
+
+
+  it "ignores authenticated requests without the normal Discourse auth cookie" do
+    sign_in(user)
+    allow(CurrentUser).to receive(:has_auth_cookie?).and_return(false)
+    expect(Jobs).not_to receive(:enqueue)
+
+    post "/account-security/session-observation.json"
+
+    expect(response.status).to eq(204)
+  end
+
+  it "ignores admin API authenticated requests because they are not browser evidence" do
+    sign_in(user)
+    allow_any_instance_of(described_class).to receive(:is_api?).and_return(true)
+    expect(Jobs).not_to receive(:enqueue)
+
+    post "/account-security/session-observation.json"
+
+    expect(response.status).to eq(204)
+  end
+
+  it "ignores User API authenticated requests because they are not browser evidence" do
+    sign_in(user)
+    allow_any_instance_of(described_class).to receive(:is_api?).and_return(false)
+    allow_any_instance_of(described_class).to receive(:is_user_api?).and_return(true)
+    expect(Jobs).not_to receive(:enqueue)
+
+    post "/account-security/session-observation.json"
+
+    expect(response.status).to eq(204)
+  end
+
 end

@@ -98,17 +98,30 @@ module ::AccountSecurity
       provider_result = nil
       quota = nil
       mutex_key = "account-security-abuseipdb-check-#{Digest::SHA256.hexdigest(@ip)[0, 24]}"
-      DistributedMutex.synchronize(mutex_key, validity: 15) do
+      DistributedMutex.synchronize(mutex_key, validity: 30) do
         refreshed = IpIntelligence.find_by(ip_address: @ip)
         if refreshed && CachePolicy.fresh?(refreshed) && !@force_remote
           provider_result = :cache_after_lock
           intelligence = refreshed
         else
           # Authorize only after acquiring the per-IP lock and rechecking the
-          # cache. Concurrent assessments for the same address therefore spend
-          # one local quota slot only when one provider request is actually made.
+          # cache. Persist a successful provider response before releasing the
+          # same lock so the next waiter cannot spend another quota slot while
+          # the first response is still only in process memory.
           quota = QuotaManager.authorize(quota_trigger)
           provider_result = quota.allowed ? Providers::AbuseIpDb.new.check(@ip) : :quota_denied
+          if provider_result&.success
+            data = provider_result.data
+            score = [data["abuseConfidenceScore"].to_i, blacklist_entry&.score.to_i].max
+            intelligence = persist_intelligence(
+              existing: refreshed || intelligence,
+              score: score,
+              data: data,
+              tor_match: tor_match || data["isTor"] == true,
+              blacklist_match: blacklist_entry.present?,
+              provider_checked_at: Time.zone.now,
+            )
+          end
         end
       end
 
@@ -140,16 +153,6 @@ module ::AccountSecurity
                           intelligence: intelligence, new_network: familiarity[:new_network], source: "provider_error")
       end
 
-      data = provider_result.data
-      score = [data["abuseConfidenceScore"].to_i, blacklist_entry&.score.to_i].max
-      intelligence = persist_intelligence(
-        existing: intelligence,
-        score: score,
-        data: data,
-        tor_match: tor_match || data["isTor"] == true,
-        blacklist_match: blacklist_entry.present?,
-        provider_checked_at: Time.zone.now,
-      )
       event = EventRecorder.record!(
         user: @user,
         ip: @ip,

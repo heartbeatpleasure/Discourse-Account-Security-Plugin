@@ -76,4 +76,22 @@ RSpec.describe AccountSecurity::BrowserContinuityRecorder do
     expect(correlation.evidence["browser_continuity_count"]).to eq(1)
     expect(correlation.evidence["browser_continuity_positive_only"]).to eq(true)
   end
+
+  it "serializes stale concurrent-style updates without losing observation counts" do
+    digest = described_class.token_hash("C" * 43)
+    initial = described_class.record!(user_id: user_a.id, token_hash: digest, recalculate: false)
+    stale_a = AccountSecurity::BrowserContinuity.find(initial.id)
+    stale_b = AccountSecurity::BrowserContinuity.find(initial.id)
+    earlier = 1.day.ago
+    later = 1.day.from_now
+
+    described_class.update_existing_record!(stale_a, later)
+    described_class.update_existing_record!(stale_b, earlier)
+
+    initial.reload
+    expect(initial.observation_count).to eq(3)
+    expect(initial.first_seen_at).to be <= earlier
+    expect(initial.last_seen_at).to be >= later
+  end
+
 end

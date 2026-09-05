@@ -23,7 +23,7 @@ module ::AccountSecurity
       raise Discourse::InvalidParameters.new(:event_id) if normalized.blank?
 
       mutex_key = "account-security-provider-report-event-#{event.id}"
-      DistributedMutex.synchronize(mutex_key, validity: 20) do
+      DistributedMutex.synchronize(mutex_key, validity: 40) do
         recent_other_report =
           ProviderReport
             .where(ip_address: normalized, provider: "abuseipdb", status: %w[pending reported])
@@ -33,7 +33,12 @@ module ::AccountSecurity
         raise Discourse::InvalidParameters.new(:event_id) if recent_other_report
 
         record = ProviderReport.find_or_initialize_by(risk_event_id: event.id)
-        raise Discourse::InvalidParameters.new(:event_id) if record.persisted? && record.status == "reported"
+        if record.persisted? && record.status.in?(%w[pending reported])
+          # A persisted pending record is an intentionally ambiguous state: the
+          # external POST may have succeeded just before a process crash. Never
+          # retry that state automatically and risk sending a duplicate report.
+          raise Discourse::InvalidParameters.new(:event_id)
+        end
 
         record.assign_attributes(
           ip_address: normalized,

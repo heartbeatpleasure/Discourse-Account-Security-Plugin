@@ -2,7 +2,7 @@
 
 # name: Discourse-Account-Security-Plugin
 # about: Adds provider-neutral account security intelligence and abuse-risk monitoring to Discourse.
-# version: 0.22.0
+# version: 0.22.1
 # authors: Chris
 
 add_admin_route "admin.account_security.title", "accountSecurity"
@@ -10,7 +10,7 @@ enabled_site_setting :account_security_enabled
 
 module ::AccountSecurity
   PLUGIN_NAME = "Discourse-Account-Security-Plugin"
-  PLUGIN_VERSION = "0.22.0"
+  PLUGIN_VERSION = "0.22.1"
   STORE_NAMESPACE = "account_security"
 end
 
@@ -207,6 +207,35 @@ after_initialize do
 
     ::AccountSecurity::UserNetwork.where(user_id: user.id).delete_all
     ::AccountSecurity::NotificationSuppression.where(user_id: user.id).delete_all
+
+    replacement_ip = ::AccountSecurity::IpNormalizer.normalize(opts[:anonymize_ip])
+    next if replacement_ip.blank?
+
+    # Match Discourse's explicit IP-anonymization semantics for plugin-owned
+    # history. Keep operational temporary block records untouched so an active
+    # core ScreenedIpAddress can still be safely released later, but sever the
+    # risk event from the anonymized account and remove links back to the
+    # original IP intelligence/network evidence.
+    risk_event_scope = ::AccountSecurity::RiskEvent.where(user_id: user.id)
+    risk_event_ids = risk_event_scope.pluck(:id)
+    now = Time.zone.now
+    risk_event_scope.find_each do |event|
+      context = event.context.is_a?(Hash) ? event.context.deep_dup : {}
+      context.delete("familiarity_network")
+      event.update_columns(
+        user_id: nil,
+        ip_address: replacement_ip,
+        ip_intelligence_id: nil,
+        incident_key: nil,
+        context: context,
+        updated_at: now,
+      )
+    end
+    if risk_event_ids.any?
+      ::AccountSecurity::ProviderReport
+        .where(risk_event_id: risk_event_ids)
+        .update_all(ip_address: replacement_ip, updated_at: now)
+    end
   end
 
   Discourse::Application.routes.append do

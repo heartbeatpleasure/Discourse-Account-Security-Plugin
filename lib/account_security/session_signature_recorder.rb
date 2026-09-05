@@ -98,21 +98,23 @@ module ::AccountSecurity
     end
 
     def record_signature!(user_id:, network:, signature:, observed_at:, increment_existing: true)
-      record = SessionSignature.find_or_initialize_by(
+      record = SessionSignature.find_by(
         user_id: user_id,
         network_key: network,
         signature_hash: signature,
       )
-      if record.new_record?
-        record.first_seen_at = observed_at
-        record.last_seen_at = observed_at
-        record.observation_count = 1
+      if record
+        update_existing_record!(record, observed_at, increment_existing: increment_existing)
       else
-        record.first_seen_at = [record.first_seen_at, observed_at].compact.min
-        record.last_seen_at = [record.last_seen_at, observed_at].compact.max
-        record.observation_count = record.observation_count.to_i + 1 if increment_existing
+        record = SessionSignature.create!(
+          user_id: user_id,
+          network_key: network,
+          signature_hash: signature,
+          first_seen_at: observed_at,
+          last_seen_at: observed_at,
+          observation_count: 1,
+        )
       end
-      record.save!
       record
     rescue ActiveRecord::RecordNotUnique
       retry_record = SessionSignature.find_by(
@@ -120,12 +122,20 @@ module ::AccountSecurity
         network_key: network,
         signature_hash: signature,
       )
-      retry_record&.update_columns(
-        last_seen_at: [retry_record.last_seen_at, observed_at].compact.max,
-        observation_count: retry_record.observation_count.to_i + (increment_existing ? 1 : 0),
-        updated_at: Time.zone.now,
-      )
+      update_existing_record!(retry_record, observed_at, increment_existing: increment_existing) if retry_record
       retry_record
+    end
+
+    def update_existing_record!(record, observed_at, increment_existing:)
+      record.with_lock do
+        record.first_seen_at = [record.first_seen_at, observed_at].compact.min
+        record.last_seen_at = [record.last_seen_at, observed_at].compact.max
+        if increment_existing
+          record.observation_count = record.observation_count.to_i + 1
+        end
+        record.save!
+      end
+      record
     end
 
     def hmac_key
