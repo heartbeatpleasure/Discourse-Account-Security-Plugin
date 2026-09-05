@@ -664,11 +664,11 @@ module ::AccountSecurity
 
     def build_scan_index
       index = ScanIndex.new(population_complete: false)
-      user_ids = User.human_users.where(staged: false).where("users.id > 0").pluck(:id)
+      user_ids = AccountSecurity.eligible_correlation_users.pluck(:id)
       return index if user_ids.blank?
 
-      User.human_users
-        .where(id: user_ids, staged: false)
+      AccountSecurity.eligible_correlation_users
+        .where(id: user_ids)
         .where.not(registration_ip_address: nil)
         .pluck(:id, :registration_ip_address, :created_at)
         .each { |user_id, ip, at| index.add(user_id, ip, "registration", at) }
@@ -729,8 +729,8 @@ module ::AccountSecurity
       return empty_evidence if ids.length != 2
 
       index = ScanIndex.new(population_complete: false)
-      User.human_users
-        .where(id: ids, staged: false)
+      AccountSecurity.eligible_correlation_users
+        .where(id: ids)
         .where.not(registration_ip_address: nil)
         .pluck(:id, :registration_ip_address, :created_at)
         .each { |user_id, ip, at| index.add(user_id, ip, "registration", at) }

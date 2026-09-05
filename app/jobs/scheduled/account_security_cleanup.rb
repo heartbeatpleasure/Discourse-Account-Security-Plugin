@@ -10,7 +10,7 @@ module Jobs
       protected_event_ids = ::AccountSecurity::TemporaryIpBlock.unreleased.select(:risk_event_id)
       stale_event_ids =
         ::AccountSecurity::RiskEvent
-          .where("created_at < ?", SiteSetting.account_security_event_retention_days.to_i.days.ago)
+          .where("last_seen_at < ?", SiteSetting.account_security_event_retention_days.to_i.days.ago)
           .where.not(id: protected_event_ids)
           .select(:id)
       delete_in_batches(::AccountSecurity::ProviderReport.where(risk_event_id: stale_event_ids))

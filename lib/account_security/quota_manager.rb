@@ -83,7 +83,7 @@ module ::AccountSecurity
             # responses safe. A genuinely newer reset window may increase it.
             new_window =
               previous_reset_at.present? && reset_at.present? &&
-                (previous_reset_at <= now || reset_at.to_i > previous_reset_at.to_i)
+                previous_reset_at <= now && reset_at.to_i > previous_reset_at.to_i
             row.remaining =
               if row.remaining.nil? || new_window
                 remaining
@@ -135,8 +135,8 @@ module ::AccountSecurity
     end
 
     def authoritative_remaining(usage)
-      return nil if usage.blank? || usage.remaining.nil?
-      return nil if usage.reset_at.present? && usage.reset_at <= Time.zone.now
+      return nil if usage.blank? || usage.remaining.nil? || usage.reset_at.blank?
+      return nil if usage.reset_at <= Time.zone.now
       usage.remaining.to_i
     end
 

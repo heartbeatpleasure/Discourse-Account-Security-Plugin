@@ -33,6 +33,15 @@ RSpec.describe AccountSecurity::BrowserContinuityRecorder do
     expect(cookie[:same_site]).to eq(:lax)
   end
 
+  it "does not recreate continuity state for an anonymized user" do
+    allow(AccountSecurity).to receive(:anonymized_user?).with(user_a).and_return(true)
+
+    result = described_class.record!(user_id: user_a.id, token_hash: "a" * 64)
+
+    expect(result).to be_nil
+    expect(AccountSecurity::BrowserContinuity.where(user_id: user_a.id)).to be_empty
+  end
+
   it "persists only an HMAC-shaped token hash and detects a shared browser token" do
     raw = "A" * 43
     digest = described_class.token_hash(raw)

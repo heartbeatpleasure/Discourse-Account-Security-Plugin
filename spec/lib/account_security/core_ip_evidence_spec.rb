@@ -94,4 +94,15 @@ RSpec.describe AccountSecurity::CoreIpEvidence do
     expect(old).to be_nil
   end
 
+  it "excludes anonymized users from full-scan IP discovery" do
+    user_a.update_columns(registration_ip_address: "8.8.8.8")
+    user_b.update_columns(registration_ip_address: "8.8.8.8")
+    anonymized_email = "anon-#{user_a.id}@anonymized.invalid"
+    user_a.primary_email.update_columns(email: anonymized_email, normalized_email: anonymized_email)
+
+    index = described_class.build_scan_index
+
+    expect(index.shared_details(user_a.id, user_b.id)).to be_empty
+  end
+
 end

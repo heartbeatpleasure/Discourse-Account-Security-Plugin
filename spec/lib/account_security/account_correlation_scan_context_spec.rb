@@ -83,4 +83,25 @@ RSpec.describe AccountSecurity::AccountCorrelationScanContext do
     expect(evidence["session_client_signature_population_complete"]).to eq(true)
   end
 
+  it "does not use anonymized users as supplemental correlation candidates" do
+    now = Time.zone.now
+    [user_a, user_b].each do |user|
+      AccountSecurity::UserNetwork.create!(
+        user_id: user.id,
+        network_key: "8.8.4.4/32",
+        address_family: "ipv4",
+        first_seen_at: now,
+        last_seen_at: now,
+        successful_login_count: 1,
+      )
+    end
+    anonymized_email = "anon-#{user_a.id}@anonymized.invalid"
+    user_a.primary_email.update_columns(email: anonymized_email, normalized_email: anonymized_email)
+
+    pairs = Set.new
+    described_class.new.add_candidate_pairs!(pairs, max_group_users: 20, max_pairs: 20_000)
+
+    expect(pairs).not_to include([user_a.id, user_b.id].sort)
+  end
+
 end

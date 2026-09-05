@@ -11,6 +11,7 @@ module Jobs
 
       user_id = args[:user_id] || args["user_id"]
       user = User.find_by(id: user_id) if user_id
+      return if ::AccountSecurity.anonymized_user?(user)
       trigger = (args[:trigger] || args["trigger"]).to_s
       return unless %w[registration login staff_login].include?(trigger)
 

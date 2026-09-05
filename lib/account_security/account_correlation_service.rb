@@ -24,6 +24,7 @@ module ::AccountSecurity
     def observe!(user:, ip:, trigger:, network: nil, session_signature: nil)
       return [] unless enabled?
       return [] if user.blank? || !user.human? || user.staged? || user.id.to_i <= 0
+      return [] if AccountSecurity.anonymized_user?(user)
 
       normalized_ip = IpNormalizer.normalize(ip)
       return [] if normalized_ip.blank?
@@ -62,7 +63,7 @@ module ::AccountSecurity
         return RecalculationResult.new(outcome: "invalid_pair", candidate_now: false)
       end
 
-      users = User.human_users.where(id: [user_a_id, user_b_id], staged: false).index_by(&:id)
+      users = AccountSecurity.eligible_correlation_users.where(id: [user_a_id, user_b_id]).index_by(&:id)
       user_a = users[user_a_id]
       user_b = users[user_b_id]
       if user_a.blank? || user_b.blank?

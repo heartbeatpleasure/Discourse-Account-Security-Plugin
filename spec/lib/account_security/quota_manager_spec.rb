@@ -30,6 +30,34 @@ RSpec.describe AccountSecurity::QuotaManager do
     ).to eq(now.to_i + 1.day.to_i)
   end
 
+  it "does not treat remaining quota as permanent when the provider reset header is unavailable" do
+    usage = AccountSecurity::ProviderUsage.new(remaining: 0, reset_at: nil)
+
+    expect(described_class.authoritative_remaining(usage)).to be_nil
+  end
+
+  it "does not let a later reset timestamp resurrect reserved quota before the known window expires" do
+    now = Time.zone.now.change(usec: 0)
+    usage = AccountSecurity::ProviderUsage.create!(
+      provider: "abuseipdb",
+      endpoint: "check",
+      remaining: 0,
+      rate_limit: 1000,
+      reset_at: now + 1.hour,
+    )
+
+    described_class.record_response(
+      endpoint: "check",
+      status: 200,
+      headers: {
+        "x-ratelimit-remaining" => "7",
+        "x-ratelimit-reset" => (now + 1.hour + 1.second).to_i.to_s,
+      },
+    )
+
+    expect(usage.reload.remaining).to eq(0)
+  end
+
   it "reserves the last provider-reported slot before another authorization can spend it" do
     SiteSetting.account_security_enabled = true
     SiteSetting.account_security_ip_reputation_enabled = true

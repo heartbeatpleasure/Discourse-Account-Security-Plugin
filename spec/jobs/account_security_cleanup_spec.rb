@@ -62,6 +62,25 @@ RSpec.describe Jobs::AccountSecurityCleanup do
     expect(AccountSecurity::RiskEventAudit.exists?(audit.id)).to eq(false)
   end
 
+  it "retains an old incident while it has been seen within the retention window" do
+    event = old_event(ip: "9.9.9.9")
+    event.update_columns(last_seen_at: 1.day.ago, updated_at: 1.day.ago)
+    report = provider_report(event)
+    audit = AccountSecurity::RiskEventAudit.create!(
+      risk_event_id: event.id,
+      actor_user_id: admin.id,
+      action: "abuse_reported",
+      details: { "provider_report_id" => report.id },
+      created_at: 55.days.ago,
+    )
+
+    described_class.new.execute({})
+
+    expect(AccountSecurity::RiskEvent.exists?(event.id)).to eq(true)
+    expect(AccountSecurity::ProviderReport.exists?(report.id)).to eq(true)
+    expect(AccountSecurity::RiskEventAudit.exists?(audit.id)).to eq(true)
+  end
+
   it "does not remove event/report/audit history while an unreleased plugin-owned block still references the event" do
     event = old_event(ip: "8.8.4.4")
     report = provider_report(event)

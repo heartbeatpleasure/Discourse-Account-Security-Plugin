@@ -13,6 +13,19 @@ RSpec.describe AccountSecurity::AccountCorrelationService do
     SiteSetting.account_security_correlation_min_score = 40
   end
 
+  it "does not recreate correlation state for an anonymized user" do
+    user_a.update_columns(registration_ip_address: "8.8.8.8")
+    user_b.update_columns(registration_ip_address: "8.8.8.8")
+    anonymized_email = "anon-#{user_a.id}@anonymized.invalid"
+    user_a.primary_email.update_columns(email: anonymized_email, normalized_email: anonymized_email)
+    user_a.reload
+
+    result = described_class.recalculate_pair_with_result!(user_a.id, user_b.id, source: "spec")
+
+    expect(result.outcome).to eq("ineligible_users")
+    expect(AccountSecurity::AccountCorrelation.where(user_a_id: [user_a.id, user_b.id].min, user_b_id: [user_a.id, user_b.id].max)).to be_empty
+  end
+
   it "creates a review candidate for a shared public registration address without enforcing anything" do
     user_a.update_columns(registration_ip_address: "8.8.8.8", created_at: 10.minutes.ago)
     user_b.update_columns(registration_ip_address: "8.8.8.8", created_at: Time.zone.now)

@@ -295,7 +295,7 @@ module ::AccountSecurity
     end
 
     def eligible_user_ids_scope
-      User.human_users.where(staged: false).where("users.id > 0").select(:id)
+      AccountSecurity.eligible_correlation_users.select(:id)
     end
 
     def trusted_network?(network)

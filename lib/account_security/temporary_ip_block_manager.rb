@@ -129,7 +129,11 @@ module ::AccountSecurity
             screened.destroy!
           end
 
-          current.update!(released_at: Time.zone.now, release_reason: release_reason)
+          update = { released_at: Time.zone.now, release_reason: release_reason }
+          if (replacement_ip = anonymized_replacement_ip(current))
+            update[:ip_address] = replacement_ip
+          end
+          current.update!(update)
         end
         [current, true]
       end
@@ -155,6 +159,14 @@ module ::AccountSecurity
       Rails.logger.warn("[account_security] temporary IP block release failed class=#{e.class}")
       raise if actor
       nil
+    end
+
+    def anonymized_replacement_ip(block)
+      event = RiskEvent.find_by(id: block.risk_event_id)
+      context = event&.context.is_a?(Hash) ? event.context : {}
+      return nil unless context["ip_anonymized"] == true
+
+      IpNormalizer.normalize(event.ip_address)
     end
 
     def owned_screening?(screened, normalized)

@@ -66,6 +66,19 @@ RSpec.describe AccountSecurity::SessionObservationsController do
     expect(response.status).to eq(204)
   end
 
+  it "ignores shared-session authenticated requests even when an auth cookie is also present" do
+    sign_in(user)
+    token = UserAuthToken.where(user_id: user.id).order(id: :desc).first
+    key = SecureRandom.hex
+    Auth::DefaultCurrentUserProvider.store_shared_session_key(key, token.id.to_s)
+    expect(Jobs).not_to receive(:enqueue)
+
+    post "/account-security/session-observation.json",
+         headers: { "HTTP_X_SHARED_SESSION_KEY" => key }
+
+    expect(response.status).to eq(204)
+  end
+
   it "ignores admin API authenticated requests because they are not browser evidence" do
     sign_in(user)
     allow_any_instance_of(described_class).to receive(:is_api?).and_return(true)

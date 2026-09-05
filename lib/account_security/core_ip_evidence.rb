@@ -152,10 +152,10 @@ module ::AccountSecurity
 
     def build_scan_index
       index = ScanIndex.new
-      user_ids = User.human_users.where(staged: false).where("users.id > 0").pluck(:id)
+      user_ids = AccountSecurity.eligible_correlation_users.pluck(:id)
       return index if user_ids.blank?
 
-      User.human_users.where(id: user_ids, staged: false).pluck(:id, :registration_ip_address, :ip_address).each do |user_id, registration_ip, current_ip|
+      AccountSecurity.eligible_correlation_users.where(id: user_ids).pluck(:id, :registration_ip_address, :ip_address).each do |user_id, registration_ip, current_ip|
         index.add(user_id, registration_ip, "registration") if registration_ip.present?
         index.add(user_id, current_ip, "current") if current_ip.present?
       end
@@ -220,8 +220,8 @@ module ::AccountSecurity
 
       ids = Set.new
       eligible_ids = eligible_user_ids_scope
-      append_ids!(ids, User.human_users.where(staged: false, registration_ip_address: ip).where("users.id > 0"), :id, max_group_users)
-      append_ids!(ids, User.human_users.where(staged: false, ip_address: ip).where("users.id > 0"), :id, max_group_users)
+      append_ids!(ids, AccountSecurity.eligible_correlation_users.where(registration_ip_address: ip), :id, max_group_users)
+      append_ids!(ids, AccountSecurity.eligible_correlation_users.where(ip_address: ip), :id, max_group_users)
       if defined?(::UserIpAddressHistory)
         append_ids!(ids, ::UserIpAddressHistory.where(ip_address: ip, user_id: eligible_ids), :user_id, max_group_users)
       end
@@ -270,7 +270,7 @@ module ::AccountSecurity
     def user_ip_sources(user_id)
       user_id = user_id.to_i
       data = Hash.new { |hash, ip| hash[ip] = Set.new }
-      user = User.human_users.where(staged: false).where("users.id > 0").find_by(id: user_id)
+      user = AccountSecurity.eligible_correlation_users.find_by(id: user_id)
       return data if user.blank?
 
       add_source!(data, user.registration_ip_address, "registration")
@@ -375,8 +375,8 @@ module ::AccountSecurity
 
       ids = Set.new
       eligible_ids = eligible_user_ids_scope
-      append_ids!(ids, User.human_users.where(staged: false, registration_ip_address: ip).where("users.id > 0"), :id, nil)
-      append_ids!(ids, User.human_users.where(staged: false, ip_address: ip).where("users.id > 0"), :id, nil)
+      append_ids!(ids, AccountSecurity.eligible_correlation_users.where(registration_ip_address: ip), :id, nil)
+      append_ids!(ids, AccountSecurity.eligible_correlation_users.where(ip_address: ip), :id, nil)
       append_ids!(ids, ::UserIpAddressHistory.where(ip_address: ip, user_id: eligible_ids), :user_id, nil) if defined?(::UserIpAddressHistory)
       append_ids!(ids, ::UserAuthTokenLog.where(client_ip: ip, action: "generate", user_id: eligible_ids), :user_id, nil) if defined?(::UserAuthTokenLog)
       append_ids!(ids, ::UserAuthToken.unexpired.where(client_ip: ip, user_id: eligible_ids), :user_id, nil) if defined?(::UserAuthToken)
@@ -396,7 +396,7 @@ module ::AccountSecurity
     end
 
     def eligible_user_ids_scope
-      User.human_users.where(staged: false).where("users.id > 0").select(:id)
+      AccountSecurity.eligible_correlation_users.select(:id)
     end
 
     def trusted_ip?(ip)

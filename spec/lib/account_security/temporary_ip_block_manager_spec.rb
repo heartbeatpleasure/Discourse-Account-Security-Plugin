@@ -79,6 +79,28 @@ RSpec.describe AccountSecurity::TemporaryIpBlockManager do
     expect(ScreenedIpAddress.subnets(4, 32, 24)).not_to include("8.8.8.0/24")
   end
 
+  it "scrubs the tracking IP after an anonymized event block is safely released" do
+    risk_event = event("0.0.0.0")
+    risk_event.update!(context: { "ip_anonymized" => true })
+    screened = ScreenedIpAddress.create!(
+      ip_address: "8.8.8.8",
+      action_type: ScreenedIpAddress.actions[:block],
+    )
+    block = AccountSecurity::TemporaryIpBlock.create!(
+      risk_event_id: risk_event.id,
+      screened_ip_address_id: screened.id,
+      ip_address: "8.8.8.8",
+      created_by_id: admin.id,
+      expires_at: 1.hour.from_now,
+    )
+
+    described_class.release_record!(block, actor: admin, reason: "manual")
+
+    expect(block.reload.ip_address.to_s).to eq("0.0.0.0")
+    expect(block.released_at).to be_present
+    expect(ScreenedIpAddress.find_by(id: screened.id)).to be_nil
+  end
+
   it "expires plugin-owned blocks even when no administrator triggers the release" do
     risk_event = event
     block = described_class.create!(event: risk_event, actor: admin, duration_minutes: 60)

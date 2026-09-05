@@ -8,9 +8,10 @@ module ::AccountSecurity
     def create
       # This endpoint records browser/session continuity evidence. Require the
       # normal Discourse auth cookie and reject API/User-API authentication.
-      # A shared-session header can also produce current_user, but without the
-      # auth cookie it does not establish this browser-profile continuity.
-      unless CurrentUser.has_auth_cookie?(request.env) && !is_api? && !is_user_api?
+      # A shared-session header can also produce current_user independently of
+      # the cookie credential, so it is never accepted as browser-profile evidence.
+      shared_session = request.get_header("HTTP_X_SHARED_SESSION_KEY").present?
+      unless CurrentUser.has_auth_cookie?(request.env) && !shared_session && !is_api? && !is_user_api?
         head :no_content
         return
       end

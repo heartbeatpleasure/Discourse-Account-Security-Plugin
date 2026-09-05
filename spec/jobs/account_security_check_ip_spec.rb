@@ -11,6 +11,15 @@ RSpec.describe Jobs::AccountSecurityCheckIp do
     SiteSetting.account_security_ip_reputation_enabled = false
   end
 
+  it "does not recreate security evidence for an anonymized user from a queued job" do
+    allow(AccountSecurity).to receive(:anonymized_user?).with(user).and_return(true)
+    expect(AccountSecurity::NetworkFamiliarity).not_to receive(:observe!)
+    expect(AccountSecurity::AccountCorrelationService).not_to receive(:observe!)
+    expect(AccountSecurity::AssessmentService).not_to receive(:call)
+
+    described_class.new.execute(ip: "8.8.8.8", user_id: user.id, trigger: "login")
+  end
+
   it "can update local account correlation without calling an external reputation provider" do
     familiarity = { new_network: true, network: "8.8.8.8/32" }
     allow(AccountSecurity::NetworkFamiliarity).to receive(:observe!).and_return(familiarity)

@@ -55,6 +55,7 @@ module ::AccountSecurity
 
     def record_token!(user:, token:, ip:, seen_at: nil, increment_existing: true)
       return nil if user.blank? || !user.human? || token.blank? || token.user_id.to_i != user.id.to_i
+      return nil if AccountSecurity.anonymized_user?(user)
 
       normalized_ip = IpNormalizer.normalize_public(ip)
       token_ip = IpNormalizer.normalize_public(token.client_ip)

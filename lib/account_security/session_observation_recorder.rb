@@ -20,6 +20,7 @@ module ::AccountSecurity
 
       user = User.human_users.where(staged: false).find_by(id: user_id.to_i)
       return nil if user.blank? || user.id.to_i <= 0
+      return nil if AccountSecurity.anonymized_user?(user)
 
       normalized_ip = IpNormalizer.normalize(ip)
       return nil if normalized_ip.blank?

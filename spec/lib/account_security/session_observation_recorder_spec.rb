@@ -16,6 +16,20 @@ RSpec.describe AccountSecurity::SessionObservationRecorder do
     allow(AccountSecurity::CoreIpEvidence).to receive(:candidate_user_ids_for_ip).and_return([])
   end
 
+  it "does not recreate session evidence for an anonymized user" do
+    allow(AccountSecurity).to receive(:anonymized_user?).with(user_a).and_return(true)
+
+    result = described_class.record!(
+      user_id: user_a.id,
+      ip: "8.8.8.8",
+      browser_token_hash: "a" * 64,
+      observed_at: Time.zone.now,
+    )
+
+    expect(result).to be_nil
+    expect(AccountSecurity::SessionObservation.where(user_id: user_a.id)).to be_empty
+  end
+
   it "records at low frequency but keeps an immediate same-browser account switch" do
     token_hash = "a" * 64
     started = Time.zone.now.change(usec: 0)

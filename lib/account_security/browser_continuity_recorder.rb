@@ -17,6 +17,7 @@ module ::AccountSecurity
     def capture_login!(cookies:, user:)
       return nil unless enabled?
       return nil if user.blank? || !user.human? || user.staged? || user.id.to_i <= 0
+      return nil if AccountSecurity.anonymized_user?(user)
 
       digest = ensure_token_hash!(cookies: cookies)
       return nil if digest.blank?
@@ -60,7 +61,7 @@ module ::AccountSecurity
       return nil unless valid_hash?(token_hash)
 
       user = User.human_users.where(staged: false).find_by(id: user_id.to_i)
-      return nil if user.blank?
+      return nil if user.blank? || AccountSecurity.anonymized_user?(user)
 
       record = BrowserContinuity.find_by(user_id: user.id, token_hash: token_hash)
       if record

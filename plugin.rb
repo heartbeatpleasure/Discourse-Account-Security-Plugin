@@ -2,7 +2,7 @@
 
 # name: Discourse-Account-Security-Plugin
 # about: Adds provider-neutral account security intelligence and abuse-risk monitoring to Discourse.
-# version: 0.22.2
+# version: 0.24
 # authors: Chris
 
 add_admin_route "admin.account_security.title", "accountSecurity"
@@ -10,8 +10,26 @@ enabled_site_setting :account_security_enabled
 
 module ::AccountSecurity
   PLUGIN_NAME = "Discourse-Account-Security-Plugin"
-  PLUGIN_VERSION = "0.22.2"
+  PLUGIN_VERSION = "0.24"
   STORE_NAMESPACE = "account_security"
+
+  def self.anonymized_user?(user)
+    user.present? && user.email.to_s.end_with?(::UserAnonymizer::EMAIL_SUFFIX)
+  rescue StandardError
+    false
+  end
+
+  # Central eligibility scope for correlation discovery/recalculation. Discourse
+  # keeps anonymized users as User rows, so human_users alone is insufficient.
+  def self.eligible_correlation_users
+    anonymized_ids =
+      UserEmail
+        .where(primary: true)
+        .where("normalized_email LIKE ?", "%#{::UserAnonymizer::EMAIL_SUFFIX}")
+        .select(:user_id)
+
+    User.human_users.where(staged: false).where("users.id > 0").where.not(id: anonymized_ids)
+  end
 end
 
 after_initialize do
@@ -105,6 +123,7 @@ after_initialize do
   register_problem_check ProblemCheck::AccountSecurityOperationalHealth
 
   require_dependency "screened_ip_address"
+  require_dependency "user_anonymizer"
   unless ScreenedIpAddress.singleton_class < ::AccountSecurity::ScreenedIpAddressRollupProtection
     ScreenedIpAddress.singleton_class.prepend(::AccountSecurity::ScreenedIpAddressRollupProtection)
   end
@@ -166,80 +185,123 @@ after_initialize do
     )
   end
 
-  on(:user_destroyed) do |user|
+  # Lifecycle privacy cleanup must run even while the feature setting is off.
+  # Plugin::Instance#on deliberately suppresses callbacks when the plugin is
+  # disabled, so these two core lifecycle events are registered directly.
+  DiscourseEvent.on(:user_destroyed) do |user|
     next if user.blank?
 
-    ::AccountSecurity::UserNetwork.where(user_id: user.id).delete_all
-    ::AccountSecurity::RiskEvent.where(user_id: user.id).update_all(user_id: nil)
-    ::AccountSecurity::RiskEvent.where(reviewed_by_id: user.id).update_all(reviewed_by_id: nil)
-    ::AccountSecurity::RiskEventAudit.where(actor_user_id: user.id).update_all(actor_user_id: nil)
-    ::AccountSecurity::TemporaryIpBlock.where(created_by_id: user.id).update_all(created_by_id: nil)
-    ::AccountSecurity::NotificationSuppression.where(user_id: user.id).delete_all
-    ::AccountSecurity::NotificationSuppression.where(created_by_id: user.id).update_all(created_by_id: nil)
-    ::AccountSecurity::SessionSignature.where(user_id: user.id).delete_all
-    ::AccountSecurity::BrowserContinuity.where(user_id: user.id).delete_all
-    ::AccountSecurity::SessionObservation.where(user_id: user.id).delete_all
-    correlation_ids = ::AccountSecurity::AccountCorrelation.where(user_a_id: user.id).or(::AccountSecurity::AccountCorrelation.where(user_b_id: user.id)).pluck(:id)
-    ::AccountSecurity::CorrelationReview.where(account_correlation_id: correlation_ids).delete_all if correlation_ids.any?
-    ::AccountSecurity::CorrelationReview.where(actor_user_id: user.id).update_all(actor_user_id: nil)
-    ::AccountSecurity::CorrelationReview.where(primary_user_id: user.id).update_all(primary_user_id: nil)
-    ::AccountSecurity::AccountCorrelation.where(id: correlation_ids).delete_all if correlation_ids.any?
-    ::AccountSecurity::AccountCorrelation.where(reviewed_by_id: user.id).update_all(reviewed_by_id: nil)
-    ::AccountSecurity::AccountCorrelation.where(primary_user_id: user.id).update_all(primary_user_id: nil)
+    begin
+      ::AccountSecurity::RiskEvent.transaction do
+        ::AccountSecurity::UserNetwork.where(user_id: user.id).delete_all
+        ::AccountSecurity::RiskEvent.where(user_id: user.id).update_all(user_id: nil)
+        ::AccountSecurity::RiskEvent.where(reviewed_by_id: user.id).update_all(reviewed_by_id: nil)
+        ::AccountSecurity::RiskEventAudit.where(actor_user_id: user.id).update_all(actor_user_id: nil)
+        ::AccountSecurity::TrustedNetwork.where(created_by_id: user.id).update_all(created_by_id: Discourse::SYSTEM_USER_ID)
+        ::AccountSecurity::ProviderReport.where(reported_by_id: user.id).update_all(reported_by_id: Discourse::SYSTEM_USER_ID)
+        ::AccountSecurity::TemporaryIpBlock.where(created_by_id: user.id).update_all(created_by_id: nil)
+        ::AccountSecurity::NotificationSuppression.where(user_id: user.id).delete_all
+        ::AccountSecurity::NotificationSuppression.where(created_by_id: user.id).update_all(created_by_id: nil)
+        ::AccountSecurity::SessionSignature.where(user_id: user.id).delete_all
+        ::AccountSecurity::BrowserContinuity.where(user_id: user.id).delete_all
+        ::AccountSecurity::SessionObservation.where(user_id: user.id).delete_all
+        correlation_ids = ::AccountSecurity::AccountCorrelation.where(user_a_id: user.id).or(::AccountSecurity::AccountCorrelation.where(user_b_id: user.id)).pluck(:id)
+        ::AccountSecurity::CorrelationReview.where(account_correlation_id: correlation_ids).delete_all if correlation_ids.any?
+        ::AccountSecurity::CorrelationReview.where(actor_user_id: user.id).update_all(actor_user_id: nil)
+        ::AccountSecurity::CorrelationReview.where(primary_user_id: user.id).update_all(primary_user_id: nil)
+        ::AccountSecurity::AccountCorrelation.where(id: correlation_ids).delete_all if correlation_ids.any?
+        ::AccountSecurity::AccountCorrelation.where(reviewed_by_id: user.id).update_all(reviewed_by_id: nil)
+        ::AccountSecurity::AccountCorrelation.where(primary_user_id: user.id).update_all(primary_user_id: nil)
+      end
+    rescue StandardError => e
+      # Core user destruction has already committed when this event runs. A
+      # plugin cleanup failure must therefore be observable but must not make
+      # the completed core action appear to have failed to the administrator.
+      Rails.logger.warn("[account_security] user-destroy cleanup failed class=#{e.class}")
+    end
   end
 
-  on(:user_anonymized) do |args|
+  DiscourseEvent.on(:user_anonymized) do |args|
     user = args.is_a?(Hash) ? args[:user] : nil
     opts = args.is_a?(Hash) ? args[:opts] : nil
     next unless user
 
-    # Correlation identifiers no longer serve a legitimate purpose once the
-    # account itself is anonymized, regardless of whether core IP anonymization
-    # was requested as part of the same operation.
-    ::AccountSecurity::BrowserContinuity.where(user_id: user.id).delete_all
-    ::AccountSecurity::SessionObservation.where(user_id: user.id).delete_all
-    ::AccountSecurity::SessionSignature.where(user_id: user.id).delete_all
-    correlation_ids = ::AccountSecurity::AccountCorrelation.where(user_a_id: user.id).or(::AccountSecurity::AccountCorrelation.where(user_b_id: user.id)).pluck(:id)
-    ::AccountSecurity::CorrelationReview.where(account_correlation_id: correlation_ids).delete_all if correlation_ids.any?
-    ::AccountSecurity::CorrelationReview.where(actor_user_id: user.id).update_all(actor_user_id: nil)
-    ::AccountSecurity::CorrelationReview.where(primary_user_id: user.id).update_all(primary_user_id: nil)
-    ::AccountSecurity::AccountCorrelation.where(id: correlation_ids).delete_all if correlation_ids.any?
-    ::AccountSecurity::AccountCorrelation.where(reviewed_by_id: user.id).update_all(reviewed_by_id: nil)
-    ::AccountSecurity::AccountCorrelation.where(primary_user_id: user.id).update_all(primary_user_id: nil)
-    ::AccountSecurity::RiskEventAudit.where(actor_user_id: user.id).update_all(actor_user_id: nil)
+    begin
+      ::AccountSecurity::RiskEvent.transaction do
+        # Correlation identifiers no longer serve a legitimate purpose once the
+        # account itself is anonymized, regardless of whether core IP
+        # anonymization was requested as part of the same operation.
+        ::AccountSecurity::BrowserContinuity.where(user_id: user.id).delete_all
+        ::AccountSecurity::SessionObservation.where(user_id: user.id).delete_all
+        ::AccountSecurity::SessionSignature.where(user_id: user.id).delete_all
+        correlation_ids = ::AccountSecurity::AccountCorrelation.where(user_a_id: user.id).or(::AccountSecurity::AccountCorrelation.where(user_b_id: user.id)).pluck(:id)
+        ::AccountSecurity::CorrelationReview.where(account_correlation_id: correlation_ids).delete_all if correlation_ids.any?
+        ::AccountSecurity::CorrelationReview.where(actor_user_id: user.id).update_all(actor_user_id: nil)
+        ::AccountSecurity::CorrelationReview.where(primary_user_id: user.id).update_all(primary_user_id: nil)
+        ::AccountSecurity::AccountCorrelation.where(id: correlation_ids).delete_all if correlation_ids.any?
+        ::AccountSecurity::AccountCorrelation.where(reviewed_by_id: user.id).update_all(reviewed_by_id: nil)
+        ::AccountSecurity::AccountCorrelation.where(primary_user_id: user.id).update_all(primary_user_id: nil)
+        ::AccountSecurity::RiskEvent.where(reviewed_by_id: user.id).update_all(reviewed_by_id: nil)
+        ::AccountSecurity::RiskEventAudit.where(actor_user_id: user.id).update_all(actor_user_id: nil)
+        ::AccountSecurity::TrustedNetwork.where(created_by_id: user.id).update_all(created_by_id: Discourse::SYSTEM_USER_ID)
+        ::AccountSecurity::ProviderReport.where(reported_by_id: user.id).update_all(reported_by_id: Discourse::SYSTEM_USER_ID)
+        ::AccountSecurity::TemporaryIpBlock.where(created_by_id: user.id).update_all(created_by_id: nil)
+        ::AccountSecurity::NotificationSuppression.where(created_by_id: user.id).update_all(created_by_id: nil)
 
-    next unless opts&.key?(:anonymize_ip)
+        if opts&.key?(:anonymize_ip)
+          ::AccountSecurity::UserNetwork.where(user_id: user.id).delete_all
+          ::AccountSecurity::NotificationSuppression.where(user_id: user.id).delete_all
 
-    ::AccountSecurity::UserNetwork.where(user_id: user.id).delete_all
-    ::AccountSecurity::NotificationSuppression.where(user_id: user.id).delete_all
+          replacement_ip = ::AccountSecurity::IpNormalizer.normalize(opts[:anonymize_ip])
+          if replacement_ip.present?
+            # Match Discourse's explicit IP-anonymization semantics for
+            # plugin-owned history. Historical risk/workflow classification is
+            # retained, but old-IP network/provider attributes are removed.
+            # Active temporary block rows retain the original IP only until
+            # their owned core ScreenedIpAddress has been safely released.
+            risk_event_scope = ::AccountSecurity::RiskEvent.where(user_id: user.id)
+            risk_event_ids = risk_event_scope.pluck(:id)
+            now = Time.zone.now
+            risk_event_scope.find_each do |event|
+              context = event.context.is_a?(Hash) ? event.context.deep_dup : {}
+              %w[new_network familiarity_network usage_type is_tor local_blacklist_match].each do |key|
+                context.delete(key)
+              end
+              context["ip_anonymized"] = true
 
-    replacement_ip = ::AccountSecurity::IpNormalizer.normalize(opts[:anonymize_ip])
-    next if replacement_ip.blank?
+              snapshot = event.intelligence_snapshot.is_a?(Hash) ? event.intelligence_snapshot : {}
+              sanitized_snapshot = {}
+              %w[version captured_at risk_level evidence_strength].each do |key|
+                sanitized_snapshot[key] = snapshot[key] if snapshot.key?(key)
+              end
+              sanitized_snapshot["provider_data_available"] = false if snapshot.present?
 
-    # Match Discourse's explicit IP-anonymization semantics for plugin-owned
-    # history. Keep operational temporary block records untouched so an active
-    # core ScreenedIpAddress can still be safely released later, but sever the
-    # risk event from the anonymized account and remove links back to the
-    # original IP intelligence/network evidence.
-    risk_event_scope = ::AccountSecurity::RiskEvent.where(user_id: user.id)
-    risk_event_ids = risk_event_scope.pluck(:id)
-    now = Time.zone.now
-    risk_event_scope.find_each do |event|
-      context = event.context.is_a?(Hash) ? event.context.deep_dup : {}
-      context.delete("familiarity_network")
-      event.update_columns(
-        user_id: nil,
-        ip_address: replacement_ip,
-        ip_intelligence_id: nil,
-        incident_key: nil,
-        context: context,
-        updated_at: now,
-      )
-    end
-    if risk_event_ids.any?
-      ::AccountSecurity::ProviderReport
-        .where(risk_event_id: risk_event_ids)
-        .update_all(ip_address: replacement_ip, updated_at: now)
+              event.update_columns(
+                user_id: nil,
+                ip_address: replacement_ip,
+                ip_intelligence_id: nil,
+                incident_key: nil,
+                context: context,
+                intelligence_snapshot: sanitized_snapshot,
+                updated_at: now,
+              )
+            end
+            if risk_event_ids.any?
+              ::AccountSecurity::ProviderReport
+                .where(risk_event_id: risk_event_ids)
+                .update_all(ip_address: replacement_ip, updated_at: now)
+              ::AccountSecurity::TemporaryIpBlock
+                .where(risk_event_id: risk_event_ids)
+                .where.not(released_at: nil)
+                .update_all(ip_address: replacement_ip, updated_at: now)
+            end
+          end
+        end
+      end
+    rescue StandardError => e
+      # Core anonymization has already committed before this event is emitted.
+      # Keep plugin cleanup atomic and fail open for the completed core action.
+      Rails.logger.warn("[account_security] user-anonymization cleanup failed class=#{e.class}")
     end
   end
 
