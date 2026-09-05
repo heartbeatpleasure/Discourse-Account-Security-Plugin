@@ -21,6 +21,25 @@ RSpec.describe AccountSecurity::EventRecorder do
     )
   end
 
+  it "does not persist a user-bound event from a stale object after the account was anonymized" do
+    record = intelligence
+    stale_user = User.find(user.id)
+    anonymized_email = "anon-#{user.id}@anonymized.invalid"
+    user.primary_email.update_columns(email: anonymized_email, normalized_email: anonymized_email)
+
+    event = described_class.record!(
+      user: stale_user,
+      ip: "8.8.8.8",
+      intelligence: record,
+      trigger: "login",
+      new_network: true,
+      familiarity_network: "8.8.8.8/32",
+    )
+
+    expect(event).to be_nil
+    expect(AccountSecurity::RiskEvent.where(user_id: user.id)).to be_empty
+  end
+
   it "clusters repeated matching events without losing their occurrence count" do
     record = intelligence
 

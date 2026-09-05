@@ -157,84 +157,96 @@ module ::AccountSecurity
       audit = nil
 
       event = DistributedMutex.synchronize("account-security-event-#{incident_key}", validity: 10) do
-        now = Time.zone.now
-        existing = matching_open_incident(
-          incident_key: incident_key,
-          user_id: user&.id,
-          ip: ip,
-          event_type: event_type,
-        )
+        RiskEvent.transaction do
+          # The assessment that led here may have spent time outside the DB
+          # (for example on a provider request). Serialize only the final write
+          # against the user row so a concurrent destroy/anonymize either wins
+          # before this write (and we stop) or waits until after it, when the
+          # lifecycle cleanup can remove/scrub the just-written state.
+          if user
+            current_user = User.lock.find_by(id: user.id)
+            next nil if current_user.blank? || AccountSecurity.anonymized_user?(current_user)
+          end
 
-        if existing
-          existing_context = existing.context.is_a?(Hash) ? existing.context : {}
-          escalation_update =
-            event_type.in?(%w[auth_failure_cluster registration_abuse_cluster]) &&
-              context["local_abuse_confirmed"] == true &&
-              existing_context["local_abuse_confirmed"] != true
-
-          previous_risk = existing.risk_level.to_s
-          previous_severity = existing.severity.to_s
-          previous_evidence = existing.evidence_strength.to_s
-          next_risk = stronger_risk(previous_risk, risk_level)
-          next_evidence = stronger_evidence(previous_evidence, evidence_strength)
-          next_severity = severity_for(next_risk)
-
-          existing.update!(
+          now = Time.zone.now
+          existing = matching_open_incident(
             incident_key: incident_key,
-            occurrence_count: existing.occurrence_count.to_i + (escalation_update ? 0 : 1),
-            last_seen_at: now,
-            risk_level: next_risk,
-            severity: next_severity,
-            evidence_strength: next_evidence,
-            ip_intelligence_id: intelligence&.id || existing.ip_intelligence_id,
-            context: existing_context.merge(context),
+            user_id: user&.id,
+            ip: ip,
+            event_type: event_type,
           )
 
-          if previous_risk != next_risk || previous_severity != next_severity || previous_evidence != next_evidence
-            audit = {
-              action: "incident_escalated",
-              details: {
-                risk_level_from: previous_risk,
-                risk_level_to: next_risk,
-                severity_from: previous_severity,
-                severity_to: next_severity,
-                evidence_from: previous_evidence,
-                evidence_to: next_evidence,
-              },
-            }
-          end
-          existing
-        else
-          created = RiskEvent.create!(
-            user_id: user&.id,
-            ip_address: ip,
-            event_type: event_type,
-            severity: severity_for(risk_level),
-            risk_level: risk_level,
-            evidence_strength: evidence_strength,
-            ip_intelligence_id: intelligence&.id,
-            intelligence_snapshot: EventIntelligenceSnapshot.capture(
-              intelligence,
-              captured_at: now,
+          if existing
+            existing_context = existing.context.is_a?(Hash) ? existing.context : {}
+            escalation_update =
+              event_type.in?(%w[auth_failure_cluster registration_abuse_cluster]) &&
+                context["local_abuse_confirmed"] == true &&
+                existing_context["local_abuse_confirmed"] != true
+
+            previous_risk = existing.risk_level.to_s
+            previous_severity = existing.severity.to_s
+            previous_evidence = existing.evidence_strength.to_s
+            next_risk = stronger_risk(previous_risk, risk_level)
+            next_evidence = stronger_evidence(previous_evidence, evidence_strength)
+            next_severity = severity_for(next_risk)
+
+            existing.update!(
+              incident_key: incident_key,
+              occurrence_count: existing.occurrence_count.to_i + (escalation_update ? 0 : 1),
+              last_seen_at: now,
+              risk_level: next_risk,
+              severity: next_severity,
+              evidence_strength: next_evidence,
+              ip_intelligence_id: intelligence&.id || existing.ip_intelligence_id,
+              context: existing_context.merge(context),
+            )
+
+            if previous_risk != next_risk || previous_severity != next_severity || previous_evidence != next_evidence
+              audit = {
+                action: "incident_escalated",
+                details: {
+                  risk_level_from: previous_risk,
+                  risk_level_to: next_risk,
+                  severity_from: previous_severity,
+                  severity_to: next_severity,
+                  evidence_from: previous_evidence,
+                  evidence_to: next_evidence,
+                },
+              }
+            end
+            existing
+          else
+            created = RiskEvent.create!(
+              user_id: user&.id,
+              ip_address: ip,
+              event_type: event_type,
+              severity: severity_for(risk_level),
               risk_level: risk_level,
               evidence_strength: evidence_strength,
-            ),
-            context: context,
-            incident_key: incident_key,
-            status: "open",
-            occurrence_count: 1,
-            last_seen_at: now,
-          )
-          Statistics.increment!(events_created: 1)
-          audit = {
-            action: "event_created",
-            details: {
-              risk_level_to: created.risk_level,
-              severity_to: created.severity,
-              evidence_to: created.evidence_strength,
-            },
-          }
-          created
+              ip_intelligence_id: intelligence&.id,
+              intelligence_snapshot: EventIntelligenceSnapshot.capture(
+                intelligence,
+                captured_at: now,
+                risk_level: risk_level,
+                evidence_strength: evidence_strength,
+              ),
+              context: context,
+              incident_key: incident_key,
+              status: "open",
+              occurrence_count: 1,
+              last_seen_at: now,
+            )
+            Statistics.increment!(events_created: 1)
+            audit = {
+              action: "event_created",
+              details: {
+                risk_level_to: created.risk_level,
+                severity_to: created.severity,
+                evidence_to: created.evidence_strength,
+              },
+            }
+            created
+          end
         end
       end
 

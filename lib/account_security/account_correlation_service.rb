@@ -100,7 +100,26 @@ module ::AccountSecurity
         last_seen_at: [correlation.last_seen_at, now].compact.max,
       )
       created = correlation.new_record?
-      correlation.save!
+      lifecycle_valid = false
+      AccountCorrelation.transaction do
+        # Evidence construction can be relatively expensive. Revalidate and
+        # lock the two user rows only for the final persistence boundary so a
+        # concurrent destroy/anonymize cannot finish its cleanup and then have
+        # this stale recalculation recreate correlation state afterwards.
+        locked_users = User.where(id: [user_a_id, user_b_id]).order(:id).lock.to_a
+        lifecycle_valid =
+          locked_users.map(&:id) == [user_a_id, user_b_id] &&
+            locked_users.all? do |locked_user|
+              locked_user.human? &&
+                !locked_user.staged? &&
+                !AccountSecurity.anonymized_user?(locked_user)
+            end
+        correlation.save! if lifecycle_valid
+      end
+      unless lifecycle_valid
+        return RecalculationResult.new(outcome: "ineligible_users", candidate_now: false)
+      end
+
       Statistics.increment!(correlation_candidates: 1) if created
       CorrelationIncidentNotifier.notify_if_needed!(correlation, source: source)
 

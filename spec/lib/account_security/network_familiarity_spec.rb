@@ -28,6 +28,17 @@ RSpec.describe AccountSecurity::NetworkFamiliarity do
     expect(second[:new_network]).to eq(false)
   end
 
+  it "does not recreate user network history from a stale object after anonymization" do
+    stale_user = User.find(user.id)
+    anonymized_email = "anon-#{user.id}@anonymized.invalid"
+    user.primary_email.update_columns(email: anonymized_email, normalized_email: anonymized_email)
+
+    result = described_class.observe!(user: stale_user, ip: "8.8.8.8")
+
+    expect(result).to eq(new_network: true, network: "8.8.8.8/32")
+    expect(AccountSecurity::UserNetwork.where(user_id: user.id)).to be_empty
+  end
+
   it "records registration origin without counting it as a successful login" do
     described_class.observe!(user: user, ip: "1.1.1.1", registration: true)
     record = AccountSecurity::UserNetwork.find_by(user_id: user.id, network_key: "1.1.1.1/32")

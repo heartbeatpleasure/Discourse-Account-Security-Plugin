@@ -26,6 +26,29 @@ RSpec.describe AccountSecurity::AccountCorrelationService do
     expect(AccountSecurity::AccountCorrelation.where(user_a_id: [user_a.id, user_b.id].min, user_b_id: [user_a.id, user_b.id].max)).to be_empty
   end
 
+  it "revalidates lifecycle eligibility after evidence building before persisting a pair" do
+    user_a.update_columns(registration_ip_address: "8.8.8.8", created_at: 10.minutes.ago)
+    user_b.update_columns(registration_ip_address: "8.8.8.8", created_at: Time.zone.now)
+
+    original_build = described_class.method(:build_evidence)
+    allow(described_class).to receive(:build_evidence) do |first, second, **kwargs|
+      evidence = original_build.call(first, second, **kwargs)
+      anonymized_email = "anon-#{user_a.id}@anonymized.invalid"
+      user_a.primary_email.update_columns(email: anonymized_email, normalized_email: anonymized_email)
+      evidence
+    end
+
+    result = described_class.recalculate_pair_with_result!(user_a.id, user_b.id, source: "spec")
+
+    expect(result.outcome).to eq("ineligible_users")
+    expect(
+      AccountSecurity::AccountCorrelation.where(
+        user_a_id: [user_a.id, user_b.id].min,
+        user_b_id: [user_a.id, user_b.id].max,
+      ),
+    ).to be_empty
+  end
+
   it "creates a review candidate for a shared public registration address without enforcing anything" do
     user_a.update_columns(registration_ip_address: "8.8.8.8", created_at: 10.minutes.ago)
     user_b.update_columns(registration_ip_address: "8.8.8.8", created_at: Time.zone.now)
