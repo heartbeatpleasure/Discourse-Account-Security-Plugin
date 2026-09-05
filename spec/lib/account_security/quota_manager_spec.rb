@@ -30,4 +30,78 @@ RSpec.describe AccountSecurity::QuotaManager do
     ).to eq(now.to_i + 1.day.to_i)
   end
 
+  it "reserves the last provider-reported slot before another authorization can spend it" do
+    SiteSetting.account_security_enabled = true
+    SiteSetting.account_security_ip_reputation_enabled = true
+    SiteSetting.account_security_abuseipdb_api_key = "test-key"
+    SiteSetting.account_security_daily_check_budget = 1000
+    allow(described_class).to receive(:redis_count).and_return(0)
+    allow(described_class).to receive(:increment!)
+
+    usage = AccountSecurity::ProviderUsage.create!(
+      provider: "abuseipdb",
+      endpoint: "check",
+      remaining: 1,
+      rate_limit: 1000,
+      reset_at: 1.hour.from_now,
+    )
+
+    first = described_class.authorize_locked("manual")
+    second = described_class.authorize_locked("manual")
+
+    expect(first.allowed).to eq(true)
+    expect(usage.reload.remaining).to eq(0)
+    expect(second.allowed).to eq(false)
+    expect(second.reason).to eq("provider_quota_exhausted")
+  end
+
+  it "does not resurrect an in-flight provider slot from an out-of-order response" do
+    reset_at = 1.hour.from_now.change(usec: 0)
+    usage = AccountSecurity::ProviderUsage.create!(
+      provider: "abuseipdb",
+      endpoint: "check",
+      remaining: 0,
+      rate_limit: 1000,
+      reset_at: reset_at,
+    )
+
+    described_class.record_response(
+      endpoint: "check",
+      status: 200,
+      headers: {
+        "x-ratelimit-limit" => "1000",
+        "x-ratelimit-remaining" => "1",
+        "x-ratelimit-reset" => reset_at.to_i.to_s,
+      },
+    )
+
+    expect(usage.reload.remaining).to eq(0)
+  end
+
+  it "accepts a higher provider remainder after the daily reset window advances" do
+    old_reset = 1.minute.ago.change(usec: 0)
+    new_reset = 23.hours.from_now.change(usec: 0)
+    usage = AccountSecurity::ProviderUsage.create!(
+      provider: "abuseipdb",
+      endpoint: "check",
+      remaining: 0,
+      rate_limit: 1000,
+      reset_at: old_reset,
+    )
+
+    described_class.record_response(
+      endpoint: "check",
+      status: 200,
+      headers: {
+        "x-ratelimit-limit" => "1000",
+        "x-ratelimit-remaining" => "999",
+        "x-ratelimit-reset" => new_reset.to_i.to_s,
+      },
+    )
+
+    usage.reload
+    expect(usage.remaining).to eq(999)
+    expect(usage.reset_at.to_i).to eq(new_reset.to_i)
+  end
+
 end

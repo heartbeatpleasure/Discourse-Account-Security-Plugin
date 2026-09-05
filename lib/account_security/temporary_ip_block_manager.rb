@@ -4,6 +4,28 @@ require "digest"
 require "ipaddr"
 
 module ::AccountSecurity
+  # Core Discourse rolls multiple ScreenedIpAddress block rows up into broader
+  # subnet rows during daily cleanup. An unreleased temporary plugin-owned
+  # exact-IP block must never be absorbed into that permanent/broader core
+  # state, otherwise its later expiry could no longer safely undo the block.
+  # Filter only roll-up candidates that currently contain an unreleased
+  # Account Security temporary block; unrelated core roll-ups remain untouched.
+  module ScreenedIpAddressRollupProtection
+    def subnets(...)
+      candidates = super
+      return candidates if candidates.blank?
+
+      candidates.reject do |subnet|
+        TemporaryIpBlock.unreleased.where("?::inet >>= ip_address", subnet).exists?
+      end
+    rescue ActiveRecord::StatementInvalid => e
+      # If plugin state cannot be inspected, delaying core roll-up is safer than
+      # irreversibly absorbing a temporary block into a broader subnet rule.
+      Rails.logger.warn("[account_security] screened IP roll-up protection failed class=#{e.class}")
+      []
+    end
+  end
+
   module TemporaryIpBlockManager
     module_function
 

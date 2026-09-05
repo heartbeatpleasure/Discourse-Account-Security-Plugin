@@ -44,6 +44,11 @@ module ::AccountSecurity
         return Decision.new(allowed: false, reason: "protected_reserve")
       end
 
+      # Reserve a provider-reported remaining slot before the caller starts
+      # its HTTP request. Authorizations are serialized by QUOTA_MUTEX_KEY, so
+      # concurrent checks for different IPs cannot all spend the same last
+      # known provider slot while the first response is still in flight.
+      reserve_provider_slot!(usage, provider_remaining) if provider_remaining
       increment!(bucket)
       Decision.new(allowed: true, reason: nil)
     end
@@ -51,31 +56,62 @@ module ::AccountSecurity
     def record_response(endpoint:, status:, headers:)
       endpoint_name = endpoint.to_s.first(32)
       mutex_key = "account-security-provider-usage-#{endpoint_name}"
-      DistributedMutex.synchronize(mutex_key, validity: 5) do
-        now = Time.zone.now
-        limit = nonnegative_integer(headers["x-ratelimit-limit"])
-        remaining = nonnegative_integer(headers["x-ratelimit-remaining"])
-        reset_epoch = bounded_reset_epoch(headers["x-ratelimit-reset"], now: now)
-        reset_at = reset_epoch ? Time.at(reset_epoch).utc : nil
+      # Use the same outer quota mutex as authorize so an in-flight reservation
+      # cannot race with a response update. Keep the endpoint mutex as the
+      # serialization boundary for ProviderUsage counters.
+      DistributedMutex.synchronize(QUOTA_MUTEX_KEY, validity: 5) do
+        DistributedMutex.synchronize(mutex_key, validity: 5) do
+          now = Time.zone.now
+          limit = nonnegative_integer(headers["x-ratelimit-limit"])
+          remaining = nonnegative_integer(headers["x-ratelimit-remaining"])
+          reset_epoch = bounded_reset_epoch(headers["x-ratelimit-reset"], now: now)
+          reset_at = reset_epoch ? Time.at(reset_epoch).utc : nil
 
-        row = ProviderUsage.find_or_initialize_by(provider: "abuseipdb", endpoint: endpoint_name)
-        row.request_count = row.request_count.to_i + 1
-        if status.to_i.between?(200, 299)
-          row.success_count = row.success_count.to_i + 1
-        else
-          row.error_count = row.error_count.to_i + 1
+          row = ProviderUsage.find_or_initialize_by(provider: "abuseipdb", endpoint: endpoint_name)
+          previous_reset_at = row.reset_at
+          row.request_count = row.request_count.to_i + 1
+          if status.to_i.between?(200, 299)
+            row.success_count = row.success_count.to_i + 1
+          else
+            row.error_count = row.error_count.to_i + 1
+          end
+          row.rate_limit = limit if limit
+          if remaining
+            # Remaining is monotonically non-increasing within one provider
+            # reset window. Taking the minimum preserves slots already reserved
+            # by other authorized requests and also makes out-of-order HTTP
+            # responses safe. A genuinely newer reset window may increase it.
+            new_window =
+              previous_reset_at.present? && reset_at.present? &&
+                (previous_reset_at <= now || reset_at.to_i > previous_reset_at.to_i)
+            row.remaining =
+              if row.remaining.nil? || new_window
+                remaining
+              else
+                [row.remaining.to_i, remaining].min
+              end
+          end
+          if reset_at && (previous_reset_at.blank? || reset_at.to_i >= previous_reset_at.to_i)
+            row.reset_at = reset_at
+          end
+          row.last_status = status.to_i if status
+          row.last_request_at = now
+          row.save!
+          row
         end
-        row.rate_limit = limit if limit
-        row.remaining = remaining if remaining
-        row.reset_at = reset_at if reset_at
-        row.last_status = status.to_i if status
-        row.last_request_at = now
-        row.save!
-        row
       end
     rescue StandardError => e
       Rails.logger.warn("[account_security] provider usage update failed class=#{e.class}")
       nil
+    end
+
+    def reserve_provider_slot!(usage, provider_remaining)
+      return if usage.blank? || provider_remaining.nil?
+
+      usage.update_columns(
+        remaining: [provider_remaining.to_i - 1, 0].max,
+        updated_at: Time.zone.now,
+      )
     end
 
     def normalize_bucket(trigger)

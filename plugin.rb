@@ -2,7 +2,7 @@
 
 # name: Discourse-Account-Security-Plugin
 # about: Adds provider-neutral account security intelligence and abuse-risk monitoring to Discourse.
-# version: 0.22.1
+# version: 0.22.2
 # authors: Chris
 
 add_admin_route "admin.account_security.title", "accountSecurity"
@@ -10,7 +10,7 @@ enabled_site_setting :account_security_enabled
 
 module ::AccountSecurity
   PLUGIN_NAME = "Discourse-Account-Security-Plugin"
-  PLUGIN_VERSION = "0.22.1"
+  PLUGIN_VERSION = "0.22.2"
   STORE_NAMESPACE = "account_security"
 end
 
@@ -103,6 +103,11 @@ after_initialize do
   ].each { |path| require_relative path }
 
   register_problem_check ProblemCheck::AccountSecurityOperationalHealth
+
+  require_dependency "screened_ip_address"
+  unless ScreenedIpAddress.singleton_class < ::AccountSecurity::ScreenedIpAddressRollupProtection
+    ScreenedIpAddress.singleton_class.prepend(::AccountSecurity::ScreenedIpAddressRollupProtection)
+  end
 
   require_dependency "session_controller"
   require_dependency "users_controller"

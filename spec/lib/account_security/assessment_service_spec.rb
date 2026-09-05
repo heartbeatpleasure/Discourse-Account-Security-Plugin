@@ -104,4 +104,43 @@ RSpec.describe AccountSecurity::AssessmentService do
     expect(AccountSecurity::IpIntelligence.find_by(ip_address: "8.8.8.8")).to be_present
   end
 
+  it "returns the intended local-only result when provider authorization is denied without cached intelligence" do
+    quota = AccountSecurity::QuotaManager::Decision.new(allowed: false, reason: "circuit_open")
+    allow(AccountSecurity::QuotaManager).to receive(:authorize).and_return(quota)
+    expect(AccountSecurity::Providers::AbuseIpDb).not_to receive(:new)
+
+    result = described_class.call(ip: "8.8.8.8", trigger: "login")
+
+    expect(result.success).to eq(false)
+    expect(result.reason).to eq("circuit_open")
+    expect(result.source).to eq("local_only")
+    expect(result.intelligence).to be_nil
+  end
+
+  it "falls back to stale local intelligence when provider authorization is denied" do
+    intelligence = AccountSecurity::IpIntelligence.create!(
+      ip_address: "8.8.8.8",
+      risk_level: "observed",
+      evidence_strength: "moderate",
+      primary_score: 20,
+      is_tor: false,
+      local_blacklist_match: false,
+      provider_checked_at: 2.hours.ago,
+      next_check_after: 1.hour.ago,
+      first_seen_at: 10.days.ago,
+      last_seen_at: 2.hours.ago,
+      source_summary: { "provider" => "abuseipdb", "schema_version" => 1 },
+    )
+    quota = AccountSecurity::QuotaManager::Decision.new(allowed: false, reason: "provider_quota_exhausted")
+    allow(AccountSecurity::QuotaManager).to receive(:authorize).and_return(quota)
+    expect(AccountSecurity::Providers::AbuseIpDb).not_to receive(:new)
+
+    result = described_class.call(ip: "8.8.8.8", trigger: "login")
+
+    expect(result.success).to eq(true)
+    expect(result.reason).to eq("provider_quota_exhausted")
+    expect(result.source).to eq("local_only")
+    expect(result.intelligence).to eq(intelligence)
+  end
+
 end

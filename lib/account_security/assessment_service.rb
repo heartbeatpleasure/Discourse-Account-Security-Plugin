@@ -109,18 +109,22 @@ module ::AccountSecurity
           # same lock so the next waiter cannot spend another quota slot while
           # the first response is still only in process memory.
           quota = QuotaManager.authorize(quota_trigger)
-          provider_result = quota.allowed ? Providers::AbuseIpDb.new.check(@ip) : :quota_denied
-          if provider_result&.success
-            data = provider_result.data
-            score = [data["abuseConfidenceScore"].to_i, blacklist_entry&.score.to_i].max
-            intelligence = persist_intelligence(
-              existing: refreshed || intelligence,
-              score: score,
-              data: data,
-              tor_match: tor_match || data["isTor"] == true,
-              blacklist_match: blacklist_entry.present?,
-              provider_checked_at: Time.zone.now,
-            )
+          if quota.allowed
+            provider_result = Providers::AbuseIpDb.new.check(@ip)
+            if provider_result.success
+              data = provider_result.data
+              score = [data["abuseConfidenceScore"].to_i, blacklist_entry&.score.to_i].max
+              intelligence = persist_intelligence(
+                existing: refreshed || intelligence,
+                score: score,
+                data: data,
+                tor_match: tor_match || data["isTor"] == true,
+                blacklist_match: blacklist_entry.present?,
+                provider_checked_at: Time.zone.now,
+              )
+            end
+          else
+            provider_result = :quota_denied
           end
         end
       end

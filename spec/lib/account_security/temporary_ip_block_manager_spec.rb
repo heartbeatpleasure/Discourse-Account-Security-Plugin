@@ -67,6 +67,18 @@ RSpec.describe AccountSecurity::TemporaryIpBlockManager do
     expect(ScreenedIpAddress.find_by(id: screened.id)).to be_present
   end
 
+  it "prevents Discourse roll-up from absorbing an unreleased temporary block" do
+    SiteSetting.min_ban_entries_for_roll_up = 2
+    risk_event = event("8.8.8.8")
+    described_class.create!(event: risk_event, actor: admin, duration_minutes: 1_440)
+    ScreenedIpAddress.create!(
+      ip_address: "8.8.8.9",
+      action_type: ScreenedIpAddress.actions[:block],
+    )
+
+    expect(ScreenedIpAddress.subnets(4, 32, 24)).not_to include("8.8.8.0/24")
+  end
+
   it "expires plugin-owned blocks even when no administrator triggers the release" do
     risk_event = event
     block = described_class.create!(event: risk_event, actor: admin, duration_minutes: 60)
