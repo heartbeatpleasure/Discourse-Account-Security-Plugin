@@ -20,6 +20,19 @@ RSpec.describe Jobs::AccountSecurityCheckIp do
     described_class.new.execute(ip: "8.8.8.8", user_id: user.id, trigger: "login")
   end
 
+
+
+  it "does not recreate IP intelligence or risk history after the queued user was deleted" do
+    missing_user_id = user.id
+    User.where(id: missing_user_id).delete_all
+
+    expect(AccountSecurity::NetworkFamiliarity).not_to receive(:observe!)
+    expect(AccountSecurity::AccountCorrelationService).not_to receive(:observe!)
+    expect(AccountSecurity::AssessmentService).not_to receive(:call)
+
+    described_class.new.execute(ip: "8.8.8.8", user_id: missing_user_id, trigger: "login")
+  end
+
   it "can update local account correlation without calling an external reputation provider" do
     familiarity = { new_network: true, network: "8.8.8.8/32" }
     allow(AccountSecurity::NetworkFamiliarity).to receive(:observe!).and_return(familiarity)

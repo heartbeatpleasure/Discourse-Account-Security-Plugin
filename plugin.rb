@@ -2,7 +2,7 @@
 
 # name: Discourse-Account-Security-Plugin
 # about: Adds provider-neutral account security intelligence and abuse-risk monitoring to Discourse.
-# version: 0.24
+# version: 0.25
 # authors: Chris
 
 add_admin_route "admin.account_security.title", "accountSecurity"
@@ -10,7 +10,7 @@ enabled_site_setting :account_security_enabled
 
 module ::AccountSecurity
   PLUGIN_NAME = "Discourse-Account-Security-Plugin"
-  PLUGIN_VERSION = "0.24"
+  PLUGIN_VERSION = "0.25"
   STORE_NAMESPACE = "account_security"
 
   def self.anonymized_user?(user)
@@ -221,9 +221,7 @@ after_initialize do
     end
   end
 
-  DiscourseEvent.on(:user_anonymized) do |args|
-    user = args.is_a?(Hash) ? args[:user] : nil
-    opts = args.is_a?(Hash) ? args[:opts] : nil
+  DiscourseEvent.on(:user_anonymized) do |user:, opts:|
     next unless user
 
     begin

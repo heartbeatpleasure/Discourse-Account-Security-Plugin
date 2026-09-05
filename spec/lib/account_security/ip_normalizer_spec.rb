@@ -11,8 +11,20 @@ RSpec.describe AccountSecurity::IpNormalizer do
     expect(described_class.normalize("::ffff:8.8.8.8")).to eq("8.8.8.8")
   end
 
-  it "excludes private, carrier NAT, documentation and multicast addresses" do
-    %w[10.0.0.1 100.64.0.1 192.0.2.1 224.0.0.1 2001:db8::1 fe80::1].each do |ip|
+  it "excludes private, carrier NAT, documentation, non-global special-use and multicast addresses" do
+    %w[
+      10.0.0.1
+      100.64.0.1
+      192.0.2.1
+      224.0.0.1
+      64:ff9b:1::1
+      100:0:0:1::1
+      2001:2::1
+      2001:db8::1
+      3fff::1
+      5f00::1
+      fe80::1
+    ].each do |ip|
       expect(described_class.normalize_public(ip)).to be_nil
     end
   end

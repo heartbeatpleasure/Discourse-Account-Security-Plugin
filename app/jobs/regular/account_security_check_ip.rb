@@ -11,6 +11,10 @@ module Jobs
 
       user_id = args[:user_id] || args["user_id"]
       user = User.find_by(id: user_id) if user_id
+      # Login/registration jobs are always user-bound. If the account was
+      # deleted after enqueue but before execution, do not recreate IP
+      # intelligence or user-less risk history after lifecycle cleanup.
+      return if user_id.present? && user.blank?
       return if ::AccountSecurity.anonymized_user?(user)
       trigger = (args[:trigger] || args["trigger"]).to_s
       return unless %w[registration login staff_login].include?(trigger)

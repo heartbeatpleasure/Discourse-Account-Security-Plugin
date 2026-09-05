@@ -105,7 +105,6 @@ module ::AccountSecurity
           severity: EventRecorder.severity_for(result.intelligence.risk_level),
           evidence_strength: refreshed_evidence,
           ip_intelligence_id: result.intelligence.id,
-          last_seen_at: Time.zone.now,
         )
         IncidentNotifier.notify_if_needed!(event)
       end

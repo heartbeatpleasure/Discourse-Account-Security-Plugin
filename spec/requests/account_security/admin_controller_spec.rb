@@ -562,4 +562,51 @@ RSpec.describe AccountSecurity::AdminController, "v0.21 functional completion" d
     ids = described_class.new.send(:matching_correlation_user_ids, "needle")
     expect(ids.length).to eq(150)
   end
+
+
+  it "does not make an old incident look newly observed when intelligence is manually refreshed" do
+    SiteSetting.account_security_enabled = true
+    SiteSetting.account_security_ip_reputation_enabled = true
+    intelligence = AccountSecurity::IpIntelligence.create!(
+      ip_address: "8.8.8.8",
+      risk_level: "critical",
+      evidence_strength: "strong",
+      primary_score: 95,
+      is_tor: false,
+      local_blacklist_match: false,
+      first_seen_at: 10.days.ago,
+      last_seen_at: Time.zone.now,
+      provider_checked_at: Time.zone.now,
+      source_summary: {},
+    )
+    observed_at = 20.days.ago.change(usec: 0)
+    event = AccountSecurity::RiskEvent.create!(
+      ip_address: "8.8.8.8",
+      event_type: "login_new_network",
+      severity: "elevated",
+      risk_level: "elevated",
+      evidence_strength: "moderate",
+      context: {},
+      status: "open",
+      last_seen_at: observed_at,
+    )
+    result = AccountSecurity::AssessmentService::Result.new(
+      success: true,
+      intelligence: intelligence,
+      source: "abuseipdb",
+    )
+    allow(AccountSecurity::AssessmentService).to receive(:call).and_return(result)
+    allow(AccountSecurity::IncidentNotifier).to receive(:notify_if_needed!)
+
+    sign_in(admin)
+    post "/admin/plugins/account-security/events/#{event.id}/refresh.json"
+
+    expect(response.status).to eq(200)
+    event.reload
+    expect(event.risk_level).to eq("critical")
+    expect(event.severity).to eq("critical")
+    expect(event.ip_intelligence_id).to eq(intelligence.id)
+    expect(event.last_seen_at.to_i).to eq(observed_at.to_i)
+  end
+
 end
