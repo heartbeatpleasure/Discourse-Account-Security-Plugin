@@ -283,6 +283,11 @@ module ::AccountSecurity
         else
           false
         end
+      # Zero here used to mean both "no match" and "population unknown".
+      if !client_signature_population_complete && client_signature_group_users.zero? &&
+          (session_client_signature_count.positive? || auth_client_signature_count.positive?)
+        client_signature_group_users = nil
+      end
       client_signature_group_paired_observations = [
         signature[:paired_observations].to_i,
         temporal["shared_auth_client_signature_paired_observations"].to_i,

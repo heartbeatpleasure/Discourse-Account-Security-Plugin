@@ -355,6 +355,10 @@ export default class AccountSecurityCorrelationPair extends Component {
             {{#if @item.evidence.max_client_signature_group_users}}
               <p class="as-correlation__muted" style="margin-top: .65rem;">{{i18n "admin.account_security.correlations.auth_patterns_signature_seen_by" count=@item.evidence.max_client_signature_group_users}}</p>
             {{/if}}
+          {{else}}
+            {{#if @item.evidence.client_signature_group_count}}
+              <p class="as-correlation__muted">{{i18n "admin.account_security.correlations.client_count_unknown"}}</p>
+            {{/if}}
           {{/if}}
 
           {{#if @item.auth_proximity_details.length}}

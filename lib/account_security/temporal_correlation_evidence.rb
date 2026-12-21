@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "set"
+require "json"
+require "securerandom"
 
 module ::AccountSecurity
   module TemporalCorrelationEvidence
@@ -47,10 +49,117 @@ module ::AccountSecurity
     }.freeze
     TIMED_SOURCES = %w[registration history auth_session session_observation].freeze
 
+    # Cache shared signature counts only. No account IDs, timestamps, IPs or
+    # user-agent strings leave the collector. Never infer rarity on a cache miss.
+    module ClientPopulation
+      module_function
+
+      TTL_SECONDS = 300
+      INLINE_LIMIT = 2_048
+
+      def key
+        "account_security:client_population:v1:#{SiteSetting.account_security_session_observation_enabled}"
+      end
+
+      def counts(users)
+        users.each_with_object({}) do |(signature, ids), result|
+          result[signature] = ids.size if ids.size >= 2
+        end
+      end
+
+      def publish(snapshot)
+        snapshot ||= {}
+        if snapshot.size > INLINE_LIMIT
+          # Publish the pointer last so readers cannot mix refresh generations.
+          generation = SecureRandom.hex(12)
+          buckets = {}
+          snapshot.each do |signature, count|
+            (buckets[signature[0, 2]] ||= {})[signature] = count
+          end
+          buckets.each do |prefix, values|
+            Discourse.redis.set("#{key}:#{generation}:#{prefix}", JSON.generate(values), ex: TTL_SECONDS)
+          end
+          snapshot = { "generation" => generation }
+        end
+        Discourse.redis.set(key, JSON.generate(snapshot), ex: TTL_SECONDS)
+      rescue StandardError => e
+        Rails.logger.warn("[account_security] client count cache write failed class=#{e.class}")
+      end
+
+      def read
+        raw = Discourse.redis.get(key)
+        JSON.parse(raw) if raw
+      end
+
+      def lookup(signatures)
+        return nil if signatures.empty?
+        snapshot = read
+        if snapshot.nil?
+          DistributedMutex.synchronize("#{key}:refresh", validity: 120) do
+            snapshot = read
+            if snapshot.nil?
+              snapshot = refresh || {}
+              publish(snapshot)
+            end
+          end
+        end
+        return nil unless snapshot.is_a?(Hash)
+        if (generation = snapshot["generation"])
+          return nil unless generation.to_s.match?(/\A[0-9a-f]{24}\z/)
+          snapshot = {}
+          signatures.map { |signature| signature[0, 2] }.uniq.each do |prefix|
+            raw = Discourse.redis.get("#{key}:#{generation}:#{prefix}")
+            return nil unless raw
+            snapshot.merge!(JSON.parse(raw))
+          end
+        end
+        values = snapshot.values_at(*signatures)
+        return nil unless values.all? { |n| n.is_a?(Integer) && n >= 2 }
+        values.max
+      rescue StandardError => e
+        Rails.logger.warn("[account_security] client population unavailable class=#{e.class}")
+        nil
+      end
+
+      # On a cold cache, project distinct user/client combinations in SQL.
+      # Never rebuild the full event or IP index on a login. Enforce the scan's
+      # raw-row limits before deduplicating, including events with no signature.
+      def refresh
+        return unless defined?(::UserAuthTokenLog)
+        ids = AccountSecurity.eligible_correlation_users.select(:id)
+        auth = ::UserAuthTokenLog.where(user_id: ids, action: "generate").where.not(client_ip: nil)
+        return if auth.limit(MAX_AUTH_ROWS + 1).count > MAX_AUTH_ROWS
+
+        if SiteSetting.account_security_session_observation_enabled
+          return unless defined?(::AccountSecurity::SessionObservation)
+          sessions = SessionObservation.where(user_id: ids)
+            .where("observed_at >= ?", SESSION_OBSERVATION_EVIDENCE_HORIZON.ago)
+          return if sessions.limit(MAX_SESSION_OBSERVATION_ROWS + 1).count > MAX_SESSION_OBSERVATION_ROWS
+        end
+
+        users = Hash.new { |hash, signature| hash[signature] = Set.new }
+        auth.where.not(created_at: nil).reorder(nil).distinct.pluck(:user_id, :user_agent).each do |id, agent|
+          signature = SessionSignatureRecorder.signature_for(agent)
+          users[signature] << id if signature
+        end
+        if sessions
+          sessions.where.not(client_signature_hash: nil).reorder(nil).distinct.pluck(:user_id, :client_signature_hash).each do |id, signature|
+            users[signature] << id if signature.to_s.match?(/\A[0-9a-f]{64}\z/)
+          end
+        end
+        counts(users)
+      end
+    end
+
     class ScanIndex
       attr_reader :diagnostics
 
-      def initialize(population_complete: false, auth_history_complete: false, session_history_complete: nil)
+      def client_population
+        ClientPopulation.counts(@auth_signature_users) if @population_complete && pattern_history_complete?
+      end
+
+      def initialize(population_complete: false, auth_history_complete: false, session_history_complete: nil, live: false)
+        @live = live
         @times_by_user = Hash.new do |users, user_id|
           users[user_id] = Hash.new { |ips, ip| ips[ip] = [] }
         end
@@ -371,7 +480,7 @@ module ::AccountSecurity
           "repeated_shared_auth_client_signature_count" => signature_summary[:repeated_count],
           "shared_auth_client_signature_paired_observations" => signature_summary[:paired_observations],
           "max_shared_auth_client_signature_users" => signature_summary[:max_users],
-          "auth_client_signature_population_complete" => @population_complete,
+          "auth_client_signature_population_complete" => @population_complete || !signature_summary[:max_users].nil?,
           # Keep the legacy match_count key for stored-evidence compatibility.
           # v3 receives separate long-horizon alignment and population context.
           "public_ip_transition_match_count" => transition_summary[:pattern_count],
@@ -464,6 +573,8 @@ module ::AccountSecurity
         max_users =
           if @population_complete
             shared.map { |signature| @auth_signature_users[signature].length }.max.to_i
+          elsif @live && pattern_history_complete?
+            ClientPopulation.lookup(shared)
           end
 
         {
@@ -754,6 +865,7 @@ module ::AccountSecurity
       end
 
       index.mark_population_complete! if !auth_log_truncated && !session_history_truncated
+      ClientPopulation.publish(index.client_population)
       index
     rescue ActiveRecord::StatementInvalid => e
       Rails.logger.warn("[account_security] temporal correlation scan index failed class=#{e.class}")
@@ -785,7 +897,7 @@ module ::AccountSecurity
       ids = [user_a_id.to_i, user_b_id.to_i].uniq.select(&:positive?)
       return empty_evidence if ids.length != 2
 
-      index = ScanIndex.new(population_complete: false)
+      index = ScanIndex.new(population_complete: false, live: true)
       AccountSecurity.eligible_correlation_users
         .where(id: ids)
         .where.not(registration_ip_address: nil)

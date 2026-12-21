@@ -5,7 +5,7 @@ module ::AccountSecurity
     module_function
 
     SCORING_VERSION = 3
-    SCORING_REVISION = 3
+    SCORING_REVISION = 4
 
     GROUP_CAPS = {
       exact_public_ip: 45,

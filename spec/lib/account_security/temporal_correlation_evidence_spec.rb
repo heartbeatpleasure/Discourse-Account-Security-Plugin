@@ -393,3 +393,56 @@ RSpec.describe "authentication pattern evidence" do
     expect(data.values_at("observed_days_a", "observed_days_b")).to eq([2, 3])
   end
 end
+
+RSpec.describe AccountSecurity::TemporalCorrelationEvidence::ClientPopulation do
+  fab!(:user_a) { Fabricate(:user) }
+  fab!(:user_b) { Fabricate(:user) }
+  fab!(:user_c) { Fabricate(:user) }
+
+  before do
+    SiteSetting.account_security_session_observation_enabled = true
+    Discourse.redis.del(described_class.key)
+  end
+
+  after { Discourse.redis.del(described_class.key) }
+
+  it "deduplicates users across auth and observations, including other accounts on internal IPs" do
+    agent = "Test-client-population/28"
+    signature = AccountSecurity::SessionSignatureRecorder.signature_for(agent)
+    [user_a, user_b].each do |user|
+      UserAuthTokenLog.create!(user_id: user.id, action: "generate", client_ip: "10.0.0.1", user_agent: agent)
+    end
+    [user_b, user_c].each do |user|
+      AccountSecurity::SessionObservation.create!(
+        user_id: user.id, ip_address: "10.0.0.2", client_signature_hash: signature, observed_at: Time.zone.now,
+      )
+    end
+    source = AccountSecurity::TemporalCorrelationEvidence
+    cold = source.for_pair(user_a.id, user_b.id)
+    full = source.build_scan_index.evidence_for_pair(user_a.id, user_b.id)
+    warm = source.for_pair(user_a.id, user_b.id)
+    [cold, full, warm].each do |evidence|
+      expect(evidence["max_shared_auth_client_signature_users"]).to eq(3)
+      expect(evidence["auth_client_signature_population_complete"]).to eq(true)
+      expect(evidence.to_json).not_to include(signature)
+    end
+    expect(warm["public_ip_transition_population_complete"]).to eq(false)
+    expect(Discourse.redis.get(described_class.key)).not_to include(agent)
+  end
+
+  it "does not infer a complete population from a partially covered set" do
+    described_class.publish("a" * 64 => 2, "b" * 64 => 3)
+    expect(described_class.lookup(["a" * 64, "b" * 64])).to eq(3)
+    expect(described_class.lookup(["a" * 64, "c" * 64])).to be_nil
+    described_class.publish(nil)
+    expect(described_class.lookup(["a" * 64])).to be_nil
+  end
+
+  it "does not turn capped histories into evidence of rarity" do
+    stub_const("AccountSecurity::TemporalCorrelationEvidence::MAX_AUTH_ROWS", 1)
+    [user_a, user_b].each do |user|
+      UserAuthTokenLog.create!(user_id: user.id, action: "generate", client_ip: "10.0.0.1", user_agent: "Cap test")
+    end
+    expect(described_class.refresh).to be_nil
+  end
+end
