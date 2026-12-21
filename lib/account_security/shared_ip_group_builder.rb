@@ -117,6 +117,7 @@ module ::AccountSecurity
 
       {
         ip_address: ip,
+        network_kind: context[:network_kind],
         account_count: group[:account_count].to_i,
         accounts_truncated: account_ids.length > MAX_ACCOUNT_PREVIEW,
         accounts: account_ids.first(MAX_ACCOUNT_PREVIEW).filter_map do |user_id|

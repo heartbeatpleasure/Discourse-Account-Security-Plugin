@@ -52,7 +52,15 @@ module ::AccountSecurity
           end
 
         now = Time.zone.now
+        evidence = (correlation.evidence || {}).except("review_baseline", "reopened_reason")
+        if CorrelationReassessment::REVIEWABLE.include?(status)
+          baseline = correlation.evidence["review_baseline"] unless status_changed
+          evidence["review_baseline"] = baseline || CorrelationReassessment.snapshot(evidence, correlation.score)
+        elsif !status_changed && correlation.evidence["reopened_reason"]
+          evidence["reopened_reason"] = correlation.evidence["reopened_reason"]
+        end
         correlation.update!(
+          evidence: evidence,
           status: status,
           reviewed_by_id: actor.id,
           reviewed_at: now,

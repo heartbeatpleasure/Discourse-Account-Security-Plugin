@@ -21,6 +21,9 @@ RSpec.describe AccountSecurity::AdminController do
       [:post, "/admin/plugins/account-security/lookup.json", { account_security_ip: "8.8.8.8" }],
       [:get, "/admin/plugins/account-security/correlations.json", {}],
       [:get, "/admin/plugins/account-security/correlations/groups.json", {}],
+      [:get, "/admin/plugins/account-security/correlations/networks.json", {}],
+      [:post, "/admin/plugins/account-security/correlations/networks.json", {}],
+      [:delete, "/admin/plugins/account-security/correlations/networks/1.json", { confirmed: true }],
       [:get, "/admin/plugins/account-security/correlations/shared-ips.json", {}],
       [:get, "/admin/plugins/account-security/correlations/scan-status.json", {}],
       [:get, "/admin/plugins/account-security/scoring-calibration.json", {}],
@@ -609,4 +612,24 @@ RSpec.describe AccountSecurity::AdminController, "v0.21 functional completion" d
     expect(event.last_seen_at.to_i).to eq(observed_at.to_i)
   end
 
+
+  it "classifies only individual public IPs, independently of trusted networks" do
+    sign_in(admin)
+    path = "/admin/plugins/account-security/correlations/networks.json"
+    values = { kind: "vpn", description: "Test provider", days: 90, confirmed: true }
+    ["10.0.0.1", "8.8.8.8/24", "invalid"].each do |ip|
+      post path, params: values.merge(ip_address: ip)
+      expect(response.status).to eq(400)
+    end
+    expect { post path, params: values.merge(ip_address: "8.8.8.8") }
+      .not_to change(AccountSecurity::TrustedNetwork, :count)
+    expect(response.status).to eq(200)
+    get path
+    row = response.parsed_body.fetch("items").first
+    expect(row.fetch("kind")).to eq("vpn")
+    expect(AccountSecurity::CoreIpEvidence.context_for("8.8.8.8")[:network_kind]).to eq("vpn")
+    delete "/admin/plugins/account-security/correlations/networks/#{row["id"]}.json", params: { confirmed: true }
+    expect(response.status).to eq(200)
+    expect(AccountSecurity::CoreIpEvidence.context_for("8.8.8.8")[:network_kind]).to be_nil
+  end
 end

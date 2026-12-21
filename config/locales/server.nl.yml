@@ -59,6 +59,7 @@ nl:
         duplicate: "Dit trusted network bestaat al."
       correlations:
         disabled: "Accountcorrelatie is uitgeschakeld in de instellingen."
+        network_exists: "Dit IP is al geregistreerd. Verwijder eerst de eerdere registratie om deze te vervangen."
         review_note_required: "Voeg een onderzoeksnotitie toe voordat je deze classificatie opslaat."
         policy_user_note_unavailable: "Een User Note voor een dubbel account is niet beschikbaar. Bevestig eerst het dubbele account, selecteer een te behouden account, schakel User Notes in en controleer dat voor deze accountkeuze nog geen notitie is toegevoegd."
         policy_user_note_failed: "De User Note voor het dubbele account kon niet worden toegevoegd. Er is geen accountmoderatieactie uitgevoerd."

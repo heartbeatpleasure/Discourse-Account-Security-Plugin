@@ -80,6 +80,7 @@ module ::AccountSecurity
       score = result[:score]
       evidence["score_breakdown"] = result[:breakdown]
       confidence = AccountCorrelationPolicy.confidence(score)
+      evidence["classified_context"] = CorrelationReassessment.network_only?(evidence, score)
       existing = AccountCorrelation.find_by(user_a_id: user_a_id, user_b_id: user_b_id)
       # Retain the pre-upgrade score for staff comparison, never as a floor.
       previous = existing&.evidence || {}
@@ -105,12 +106,6 @@ module ::AccountSecurity
         first_seen_at: now,
         status: "open",
       )
-      correlation.assign_attributes(
-        score: score,
-        confidence: confidence,
-        evidence: evidence.merge("last_source" => safe_source(source)),
-        last_seen_at: [correlation.last_seen_at, now].compact.max,
-      )
       created = correlation.new_record?
       lifecycle_valid = false
       AccountCorrelation.transaction do
@@ -126,7 +121,17 @@ module ::AccountSecurity
                 !locked_user.staged? &&
                 !AccountSecurity.anonymized_user?(locked_user)
             end
-        correlation.save! if lifecycle_valid
+        if lifecycle_valid
+          # Serialize review and recalculation. Never overwrite a simultaneous staff decision.
+          correlation.lock! unless created
+          CorrelationReassessment.apply!(correlation, evidence, score) unless created
+          correlation.update!(
+            score: score,
+            confidence: confidence,
+            evidence: evidence.merge("last_source" => safe_source(source)),
+            last_seen_at: [correlation.last_seen_at, now].compact.max,
+          )
+        end
       end
       unless lifecycle_valid
         return RecalculationResult.new(outcome: "ineligible_users", candidate_now: false)
@@ -234,14 +239,15 @@ module ::AccountSecurity
 
       # Exclude trusted addresses before applying the display limits. Retain the
       # full context for verified transition endpoints outside the 12-IP preview.
-      exact_details = exact_details.partition { |row| row["trusted"] != true }.flatten(1)
+      exact_details = exact_details.partition { |row| row["trusted"] != true && row["network_kind"].blank? }.flatten(1)
       registration_details = exact_details.select { |detail| both_source?(detail, "registration") }
       current_details = exact_details.select { |detail| both_source?(detail, "current") }
       history_details = exact_details.select { |detail| historical_source?(detail) }
       core_history_details = exact_details.select { |detail| core_history_source?(detail) }
       auth_details = exact_details.select { |detail| auth_source?(detail) }
       public_details = exact_details.select { |detail| detail["public"] == true }
-      untrusted_public_details = public_details.reject { |detail| detail["trusted"] == true }
+      classified = public_details.select { |row| row["network_kind"].present? }
+      untrusted_public_details = public_details.reject { |detail| detail["trusted"] == true || detail["network_kind"].present? }
       nonpublic_details = exact_details.reject { |detail| detail["public"] == true }
       trusted_details = exact_details.select { |detail| detail["trusted"] == true }
 
@@ -305,6 +311,8 @@ module ::AccountSecurity
         "same_current_ip" => current_details.any?,
         "same_current_ip_public" => current_details.any? { |detail| detail["public"] == true && detail["trusted"] != true },
         "same_current_ip_nonpublic" => current_details.any? { |detail| detail["public"] != true },
+        "eligible_auth_network_count" => eligible_auth_network_count(untrusted_public_details),
+        "classified_ip_count" => classified.length,
         "shared_exact_ip_count" => exact_details.length,
         "shared_public_ip_count" => public_details.length,
         "untrusted_public_ip_count" => untrusted_public_details.length,
@@ -321,7 +329,7 @@ module ::AccountSecurity
         "local_blacklist_shared_ip_count" => exact_details.count { |detail| detail["local_blacklist"] == true },
         "shared_ip_details" => exact_details.first(MAX_SHARED_IPS_IN_PAYLOAD),
         "transition_ip_context" => transition_context,
-        "scoring_proximity_ip_count_24h" => scoring_proximity_count(temporal, eligible_ips, trusted_details),
+        "scoring_proximity_ip_count_24h" => scoring_proximity_count(temporal, eligible_ips, trusted_details + classified),
         # Keep the v2 shared-network fields unchanged. The independent fields
         # give scoring v3 a deduplicated network signal so an IPv4 /32 (or an
         # IPv6 familiarity network containing an already shared exact IP) is
@@ -368,6 +376,15 @@ module ::AccountSecurity
         "large_shared_network" => [max_network_users, exact_counts.max.to_i].max >= 10,
         "raw_user_agent_stored" => false,
       }.merge(temporal)
+    end
+
+    def eligible_auth_network_count(details)
+      details.filter_map do |detail|
+        next unless %w[sources_a sources_b].all? do |key|
+          (Array(detail[key]) & %w[auth_session active_session session_observation]).any?
+        end
+        IpNormalizer.familiarity_network(detail["ip_address"])
+      end.uniq.length
     end
 
     def scoring_proximity_count(temporal, eligible_ips, trusted_details)

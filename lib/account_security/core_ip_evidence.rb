@@ -15,7 +15,8 @@ module ::AccountSecurity
     class ScanIndex
       attr_reader :diagnostics
 
-      def initialize
+      def initialize(classifications: nil)
+        @classifications = classifications
         @by_ip = Hash.new { |hash, ip| hash[ip] = Hash.new { |users, user_id| users[user_id] = Set.new } }
         @by_user = Hash.new { |hash, user_id| hash[user_id] = Hash.new { |ips, ip| ips[ip] = Set.new } }
         @context_cache = {}
@@ -132,12 +133,22 @@ module ::AccountSecurity
       end
 
 
+      def cached_context(ip)
+        @context_cache[ip] ||=
+          if @classifications
+            CoreIpEvidence.context_for(ip, classifications: @classifications)
+          else
+            CoreIpEvidence.context_for(ip)
+          end
+      end
+
       def record_large_group_summary(ip, count)
-        context = @context_cache[ip] ||= CoreIpEvidence.context_for(ip)
+        context = cached_context(ip)
         summary = {
           "ip_address" => ip.to_s,
           "user_count" => count.to_i,
           "public" => context[:public] == true,
+          "network_kind" => context[:network_kind],
           "trusted" => context[:trusted] == true,
           "tor" => context[:tor] == true,
           "local_blacklist" => context[:local_blacklist] == true,
@@ -180,6 +191,7 @@ module ::AccountSecurity
         shared = a.keys & b.keys
 
         shared.map do |ip|
+          cached_context(ip)
           CoreIpEvidence.detail_for(
             ip,
             a[ip],
@@ -192,7 +204,7 @@ module ::AccountSecurity
     end
 
     def build_scan_index
-      index = ScanIndex.new
+      index = ScanIndex.new(classifications: NetworkClassification.active.pluck(:ip_address, :kind).to_h)
       user_ids = AccountSecurity.eligible_correlation_users.pluck(:id)
       return index if user_ids.blank?
 
@@ -362,6 +374,7 @@ module ::AccountSecurity
         "sources_b" => source_values(sources_b).map(&:to_s).sort,
         "user_count" => user_count.to_i,
         "public" => context[:public],
+        "network_kind" => context[:network_kind],
         "trusted" => context[:trusted],
         "tor" => context[:tor],
         "local_blacklist" => context[:local_blacklist],
@@ -385,7 +398,7 @@ module ::AccountSecurity
       [detail["public"] == true ? 0 : 1, registration ? 0 : 1, current ? 0 : 1, detail["user_count"].to_i, detail["ip_address"].to_s]
     end
 
-    def context_for(ip_value)
+    def context_for(ip_value, classifications: nil)
       normalized = IpNormalizer.normalize(ip_value)
       public_ip = IpNormalizer.normalize_public(normalized)
       trusted = trusted_ip?(normalized)
@@ -397,6 +410,7 @@ module ::AccountSecurity
       {
         public: true,
         trusted: trusted,
+        network_kind: classifications ? classifications[public_ip] : NetworkClassification.active.where(ip_address: public_ip).pick(:kind),
         tor: FeedEntry.where(source: "tor", ip_address: public_ip).exists? || intelligence&.is_tor == true,
         local_blacklist:
           FeedEntry.where(source: "abuseipdb_blacklist", ip_address: public_ip).exists? ||

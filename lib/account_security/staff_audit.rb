@@ -10,6 +10,8 @@ module ::AccountSecurity
       user_note_added
       temporary_block_created
       temporary_block_released
+      network_classified
+      network_classification_removed
       trusted_network_created
       trusted_network_deleted
       circuit_reset
@@ -27,6 +29,7 @@ module ::AccountSecurity
     SAFE_DETAIL_KEYS = %i[
       event_id
       status
+      classification_id
       trusted_network_id
       temporary_block_id
       duration_minutes

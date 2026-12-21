@@ -2,7 +2,7 @@
 
 # name: Discourse-Account-Security-Plugin
 # about: Adds provider-neutral account security intelligence and abuse-risk monitoring to Discourse.
-# version: 0.30
+# version: 0.31
 # authors: Chris
 
 add_admin_route "admin.account_security.title", "accountSecurity"
@@ -10,7 +10,7 @@ enabled_site_setting :account_security_enabled
 
 module ::AccountSecurity
   PLUGIN_NAME = "Discourse-Account-Security-Plugin"
-  PLUGIN_VERSION = "0.30"
+  PLUGIN_VERSION = "0.31"
   STORE_NAMESPACE = "account_security"
 
   def self.anonymized_user?(user)
@@ -48,6 +48,7 @@ after_initialize do
     app/models/account_security/risk_event.rb
     app/models/account_security/risk_event_audit.rb
     app/models/account_security/user_network.rb
+    app/models/account_security/network_classification.rb
     app/models/account_security/trusted_network.rb
     app/models/account_security/provider_usage.rb
     app/models/account_security/feed_entry.rb
@@ -84,6 +85,7 @@ after_initialize do
     lib/account_security/temporal_correlation_evidence.rb
     lib/account_security/scoring_calibration.rb
     lib/account_security/account_correlation_policy.rb
+    lib/account_security/correlation_reassessment.rb
     lib/account_security/account_correlation_service.rb
     lib/account_security/session_observation_recorder.rb
     lib/account_security/correlation_investigation_service.rb
@@ -349,6 +351,12 @@ after_initialize do
         defaults: { format: :json }, constraints: AdminConstraint.new
     get "/admin/plugins/account-security/correlations/shared-ips.json" => "account_security/admin#correlation_shared_ips",
         defaults: { format: :json }, constraints: AdminConstraint.new
+    get "/admin/plugins/account-security/correlations/networks.json" => "account_security/admin#network_classifications",
+        defaults: { format: :json }, constraints: AdminConstraint.new
+    post "/admin/plugins/account-security/correlations/networks.json" => "account_security/admin#create_network_classification",
+         defaults: { format: :json }, constraints: AdminConstraint.new
+    delete "/admin/plugins/account-security/correlations/networks/:id.json" => "account_security/admin#delete_network_classification",
+           defaults: { format: :json }, constraints: AdminConstraint.new
     get "/admin/plugins/account-security/correlations/scan-status.json" => "account_security/admin#correlation_scan_status",
         defaults: { format: :json }, constraints: AdminConstraint.new
     get "/admin/plugins/account-security/scoring-calibration.json" => "account_security/admin#scoring_calibration",

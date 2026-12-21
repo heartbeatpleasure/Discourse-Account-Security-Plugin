@@ -100,6 +100,7 @@ module ::AccountSecurity
       data = evidence.is_a?(Hash) ? evidence : {}
       details = Array(data["shared_ip_details"]).select { |detail| detail.is_a?(Hash) }
       return "shared_internal_network" if details.any? && details.all? { |detail| !truthy?(detail["public"]) }
+      return "classified_network" if details.any? && details.all? { |detail| detail["network_kind"].present? }
       return "trusted_network" if details.any? && details.all? { |detail| truthy?(detail["trusted"]) }
       "non_scoring_context"
     end
@@ -325,7 +326,7 @@ module ::AccountSecurity
 
     def exact_public_ip_candidates(data, profile = nil)
       details = Array(data["shared_ip_details"]).select do |detail|
-        detail.is_a?(Hash) && truthy?(detail["public"]) && !truthy?(detail["trusted"])
+        detail.is_a?(Hash) && truthy?(detail["public"]) && !truthy?(detail["trusted"]) && detail["network_kind"].blank?
       end
       # Only legacy records without per-IP evidence need the aggregate fallback.
       if details.empty?
@@ -381,7 +382,7 @@ module ::AccountSecurity
 
     def transition_endpoint_contexts(data, profile = nil)
       (Array(data["shared_ip_details"]) + Array(data["transition_ip_context"])).each_with_object({}) do |detail, memo|
-        next unless detail.is_a?(Hash) && truthy?(detail["public"]) && !truthy?(detail["trusted"])
+        next unless detail.is_a?(Hash) && truthy?(detail["public"]) && !truthy?(detail["trusted"]) && detail["network_kind"].blank?
 
         ip = detail["ip_address"].to_s
         next if ip.blank?

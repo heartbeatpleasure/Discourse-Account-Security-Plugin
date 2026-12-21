@@ -1,5 +1,6 @@
 import { fn } from "@ember/helper";
 import { action } from "@ember/object";
+import AccountSecurityNetwork from "./account-security-network";
 import Component from "@glimmer/component";
 import { tracked } from "@glimmer/tracking";
 import { on } from "@ember/modifier";
@@ -179,6 +180,8 @@ export default class AccountSecurityCorrelationPair extends Component {
             <span class="as-correlation__badge as-correlation__score">{{i18n "admin.account_security.correlations.score"}} {{@item.score}}</span>
             <span class="as-correlation__badge">{{@item.confidence_label}}</span>
           {{/if}}
+          {{#if @item.evidence.reopened_reason}}<span class="as-correlation__badge">{{i18n "admin.account_security.correlations.reopened"}}</span>{{/if}}
+          {{#if @item.evidence.classified_context}}<span class="as-correlation__badge">{{i18n "admin.account_security.correlations.network_context"}}</span>{{/if}}
           <span class="as-correlation__badge">{{@item.status_label}}</span>
         </div>
         <span class="as-correlation__disclosure-icon" aria-hidden="true">{{dIcon "chevron-right"}}</span>
@@ -252,6 +255,7 @@ export default class AccountSecurityCorrelationPair extends Component {
             {{#each @item.shared_ip_details as |detail|}}
               <div class="as-correlation__ip-card {{if detail.contextual "as-correlation__ip-card--contextual" ""}}">
                 <div class="as-correlation__ip-address">{{detail.ip_address}}</div>
+                <AccountSecurityNetwork @detail={{detail}} @controller={{@controller}} />
                 <div class="as-correlation__ip-meta">
                   <div><strong>{{detail.account_a_sources_label}}:</strong> {{detail.sources_a_display}}</div>
                   <div><strong>{{detail.account_b_sources_label}}:</strong> {{detail.sources_b_display}}</div>
@@ -471,6 +475,7 @@ export default class AccountSecurityCorrelationPair extends Component {
               </div>
             </div>
 
+            <p class="as-correlation__muted">{{i18n "admin.account_security.correlations.decision_hint"}}</p>
             {{#if this.isConfirmedDuplicate}}
               <label class="as-correlation__field as-correlation__field--keep">
                 <span>{{i18n "admin.account_security.correlations.account_to_keep"}}</span>
@@ -575,7 +580,7 @@ export default class AccountSecurityCorrelationPair extends Component {
                       <span class="as-correlation__muted">{{review.created_at_display}}</span>
                     </div>
                     <div class="as-correlation__history-meta">
-                      <span>{{i18n "admin.account_security.correlations.reviewed_by"}}: {{if review.actor review.actor.username "—"}}</span>
+                      <span>{{i18n "admin.account_security.correlations.reviewed_by"}}: {{if review.automatic (i18n "admin.account_security.correlations.system_review") (if review.actor review.actor.username "—")}}</span>
                       {{#if review.status_transition_display}}<span>{{i18n "admin.account_security.correlations.status"}}: {{review.status_transition_display}}</span>{{/if}}
                       {{#if review.primary_user}}<span>{{i18n "admin.account_security.correlations.account_to_keep"}}: {{review.primary_user.username}}</span>{{/if}}
                     </div>

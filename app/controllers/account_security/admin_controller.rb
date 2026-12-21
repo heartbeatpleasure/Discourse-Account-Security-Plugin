@@ -207,6 +207,56 @@ module ::AccountSecurity
       )
     end
 
+    def network_classifications
+      rate_limit!("networks-list", 30)
+      scope = NetworkClassification.includes(:created_by).order(id: :desc)
+      search = clean_optional(params[:search], 80)
+      if search.present?
+        pattern = "%#{ActiveRecord::Base.sanitize_sql_like(search)}%"
+        scope = scope.where("ip_address ILIKE ? OR description ILIKE ?", pattern, pattern)
+      end
+      total = scope.count
+      page = (positive_integer_value(params[:page]) || 1).clamp(1, [(total / 20.0).ceil, 1].max)
+      items = scope.offset((page - 1) * 20).limit(20).map do |record|
+        {
+          id: record.id, ip_address: record.ip_address, kind: record.kind,
+          description: record.description, actor: record.created_by&.username,
+          expires_at: record.expires_at&.iso8601, expired: record.expires_at && record.expires_at <= Time.zone.now,
+        }
+      end
+      render_json_dump(items: items, page: page, total: total, more: total > page * 20)
+    end
+
+    def create_network_classification
+      rate_limit!("network-create", 20)
+      require_confirmation!
+      raw = params.require(:ip_address).to_s
+      ip = IpNormalizer.normalize_public(raw) unless raw.include?("%")
+      raise Discourse::InvalidParameters.new(:ip_address) unless ip
+      kind = params.require(:kind).to_s
+      raise Discourse::InvalidParameters.new(:kind) unless NetworkClassification::KINDS.include?(kind)
+      days = positive_integer_param!(:days)
+      raise Discourse::InvalidParameters.new(:days) unless NetworkClassification::DURATIONS.include?(days)
+      description = clean_required(params.require(:description), 240, :description)
+      item = NetworkClassification.create!(
+        ip_address: ip, description: description, kind: kind, created_by_id: current_user.id,
+        expires_at: days.days.from_now,
+      )
+      StaffAudit.log!(actor: current_user, action: "network_classified", details: { classification_id: item.id })
+      render_json_dump(success: true)
+    rescue ActiveRecord::RecordNotUnique
+      render_json_error(I18n.t("admin.account_security.correlations.network_exists"), status: :unprocessable_entity)
+    end
+
+    def delete_network_classification
+      rate_limit!("network-delete", 20)
+      require_confirmation!
+      item = NetworkClassification.find(positive_integer_param!(:id))
+      item.destroy!
+      StaffAudit.log!(actor: current_user, action: "network_classification_removed", details: { classification_id: item.id })
+      render_json_dump(success: true)
+    end
+
     def correlations
       rate_limit!("correlations-read", 60)
       page = positive_integer_value(params[:page]) || 1
@@ -215,7 +265,7 @@ module ::AccountSecurity
       confidence = params[:confidence].to_s
       search = clean_optional(params[:search], 60)
 
-      raise Discourse::InvalidParameters.new(:status) if status.present? && !AccountCorrelation::STATUSES.include?(status)
+      raise Discourse::InvalidParameters.new(:status) if status.present? && !(AccountCorrelation::STATUSES + %w[unresolved network_context reopened]).include?(status)
       if confidence.present? && !AccountCorrelation::CONFIDENCES.include?(confidence)
         raise Discourse::InvalidParameters.new(:confidence)
       end
@@ -266,6 +316,9 @@ module ::AccountSecurity
         per_page: per_page,
         total: total,
         open_count: AccountCorrelation.where(status: "open").count,
+        work_count: AccountCorrelation.unresolved.count,
+        reopened_count: AccountCorrelation.reopened.count,
+        classified_count: AccountCorrelation.network_context.count,
         strong_open_count: AccountCorrelation.where(status: %w[open monitor], confidence: %w[strong very_strong]).count,
         scoring_refresh_required: scoring_refresh_required,
         temporal_refresh_required: temporal_refresh_required,
@@ -301,8 +354,9 @@ module ::AccountSecurity
               include_users: false,
             ).where(id: source_pair_ids).pluck(:id).map(&:to_i).to_set
           end
-        groups = groups.select do |group|
-          Array(group[:pair_ids]).any? { |pair_id| matching_pair_ids.include?(pair_id.to_i) }
+        groups = groups.filter_map do |group|
+          matching, others = Array(group[:pair_ids]).partition { |id| matching_pair_ids.include?(id.to_i) }
+          group.merge(pair_ids: matching + others) if matching.any?
         end
       end
 
@@ -736,7 +790,7 @@ module ::AccountSecurity
       status = params[:status].to_s
       confidence = params[:confidence].to_s
       search = clean_optional(params[:search], 60)
-      raise Discourse::InvalidParameters.new(:status) if status.present? && !AccountCorrelation::STATUSES.include?(status)
+      raise Discourse::InvalidParameters.new(:status) if status.present? && !(AccountCorrelation::STATUSES + %w[unresolved network_context reopened]).include?(status)
       if confidence.present? && !AccountCorrelation::CONFIDENCES.include?(confidence)
         raise Discourse::InvalidParameters.new(:confidence)
       end
@@ -746,7 +800,13 @@ module ::AccountSecurity
     def correlation_scope(status:, confidence:, search:, include_users: true)
       scope = AccountCorrelation.all
       scope = scope.includes(:user_a, :user_b, :reviewed_by, :primary_user) if include_users
-      scope = scope.where(status: status) if status.present?
+      scope =
+        case status
+        when "unresolved" then scope.unresolved
+        when "network_context" then scope.network_context
+        when "reopened" then scope.reopened
+        else status.present? ? scope.where(status: status) : scope
+        end
       scope = scope.where(confidence: confidence) if confidence.present?
       if search.present?
         pattern = "%#{ActiveRecord::Base.sanitize_sql_like(search.downcase)}%"
@@ -924,6 +984,7 @@ module ::AccountSecurity
           account_count: anchor[:account_count].to_i,
           pair_count: anchor[:pair_count].to_i,
           public: anchor[:public] == true,
+          network_kind: anchor[:network_kind],
           trusted: anchor[:trusted] == true,
           tor: anchor[:tor] == true,
           hosting: anchor[:hosting] == true,
@@ -943,6 +1004,7 @@ module ::AccountSecurity
         min_score: group[:min_score].to_i.clamp(0, 100),
         max_score: group[:max_score].to_i.clamp(0, 100),
         strongest_confidence: AccountCorrelation::CONFIDENCES.include?(group[:strongest_confidence]) ? group[:strongest_confidence] : "weak",
+        work_count: group[:work_count].to_i,
         status_counts: AccountCorrelation::STATUSES.index_with { |status| group.dig(:status_counts, status).to_i },
         evidence_counts: {
           public_ip_pairs: group.dig(:evidence_counts, :public_ip_pairs).to_i,
@@ -990,6 +1052,7 @@ module ::AccountSecurity
       context = NetworkContext.for_ip(ip, locale: I18n.locale)
       {
         ip_address: ip,
+        network_kind: group[:network_kind],
         total_accounts: group[:account_count].to_i,
         accounts_truncated: group[:accounts_truncated] == true,
         accounts: Array(group[:accounts]).filter_map do |row|
@@ -1054,6 +1117,8 @@ module ::AccountSecurity
         review_history: Array(review_history).map { |review| serialize_correlation_review(review) },
         policy_actions: CorrelationPolicyActions.payload(item, note_actions: policy_action_state),
         evidence: {
+          reopened_reason: evidence["reopened_reason"],
+          classified_context: evidence["classified_context"] == true && item.status == "open" && !item.reviewed_at,
           scoring_version: evidence["scoring_version"].to_i,
           scoring_revision: evidence["scoring_revision"].to_i,
           observed_days_a: nonnegative_integer_or_nil(evidence["observed_days_a"]),
@@ -1233,6 +1298,7 @@ module ::AccountSecurity
           sources_b: Array(raw["sources_b"]).map(&:to_s) & CoreIpEvidence::SOURCES,
           user_count: raw["user_count"].to_i,
           public: raw["public"] == true,
+          network_kind: raw["network_kind"],
           trusted: raw["trusted"] == true,
           tor: raw["tor"] == true,
           local_blacklist: raw["local_blacklist"] == true,
@@ -1278,6 +1344,7 @@ module ::AccountSecurity
           ip_address: ip,
           user_count: (raw["user_count"] || raw[:user_count]).to_i,
           public: raw["public"] == true || raw[:public] == true,
+          network_kind: raw["network_kind"] || raw[:network_kind],
           trusted: raw["trusted"] == true || raw[:trusted] == true,
           tor: raw["tor"] == true || raw[:tor] == true,
           hosting: raw["hosting"] == true || raw[:hosting] == true,

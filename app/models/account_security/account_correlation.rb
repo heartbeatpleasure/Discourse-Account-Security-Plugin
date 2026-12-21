@@ -26,7 +26,17 @@ module ::AccountSecurity
     validate :ordered_distinct_users
     validate :primary_user_belongs_to_pair
 
-    scope :unresolved, -> { where(status: %w[open monitor]) }
+    # A classification parks only untouched, weak network matches. A staff
+    # decision to monitor or reopen a pair always wins over this suggestion.
+    scope :network_context, -> {
+      where(status: "open", reviewed_at: nil).where("evidence ->> 'classified_context' = 'true'")
+    }
+    scope :unresolved, -> {
+      where(status: %w[open monitor]).where(
+        "status = 'monitor' OR reviewed_at IS NOT NULL OR COALESCE(evidence ->> 'classified_context', 'false') <> 'true'",
+      )
+    }
+    scope :reopened, -> { where(status: "open").where("evidence ->> 'reopened_reason' IS NOT NULL") }
 
     private
 

@@ -302,4 +302,22 @@ RSpec.describe AccountSecurity::AccountCorrelationService do
     expect(updated.status).to eq("monitor")
     expect(updated.evidence["prior_revision_score"]).to eq(11)
   end
+
+  it "keeps monitored matches visible and restores weak network-only matches when the classification expires" do
+    user_a.update_columns(ip_address: "8.8.8.8", registration_ip_address: nil)
+    user_b.update_columns(ip_address: "8.8.8.8", registration_ip_address: nil)
+    entry = AccountSecurity::NetworkClassification.create!(
+      ip_address: "8.8.8.8", description: "Example", kind: "vpn", created_by_id: Fabricate(:admin).id,
+      expires_at: 30.days.from_now,
+    )
+    pair = described_class.recalculate_pair!(user_a.id, user_b.id)
+    expect(AccountSecurity::AccountCorrelation.network_context).to include(pair)
+    expect(AccountSecurity::AccountCorrelation.unresolved).not_to include(pair)
+    pair.update!(status: "monitor")
+    expect(AccountSecurity::AccountCorrelation.unresolved).to include(pair)
+    pair.update!(status: "open")
+    entry.update!(expires_at: 1.day.ago)
+    described_class.recalculate_pair!(user_a.id, user_b.id)
+    expect(AccountSecurity::AccountCorrelation.unresolved).to include(pair)
+  end
 end

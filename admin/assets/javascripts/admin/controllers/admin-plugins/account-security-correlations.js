@@ -13,7 +13,11 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
   @tracked data;
   @tracked isLoading = false;
   @tracked isScanning = false;
-  @tracked status = "";
+  @tracked status = "unresolved";
+  @tracked registry = null;
+  @tracked registrySearch = "";
+  @tracked networkPending = false;
+  @tracked registryBusy = false;
   @tracked confidence = "";
   @tracked search = "";
   @tracked page = 1;
@@ -41,7 +45,10 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
     this.data = undefined;
     this.isLoading = false;
     this.isScanning = false;
-    this.status = "";
+    this.status = "unresolved";
+    this.registry = null;
+    this.registrySearch = "";
+    this.networkPending = false;
     this.confidence = "";
     this.search = "";
     this.page = 1;
@@ -207,6 +214,9 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
   decorateIpDetail(detail, userA, userB) {
     const contexts = [];
     const networkContext = this.decorateNetworkContext(detail.network_context);
+    if (detail.network_kind) {
+      contexts.push(i18n(`admin.account_security.correlations.networks.${detail.network_kind}`));
+    }
     if (!detail.public) {
       contexts.push(i18n("admin.account_security.correlations.context_nonpublic"));
     }
@@ -242,6 +252,7 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
         contexts.join(" · ") ||
         i18n("admin.account_security.correlations.context_standard"),
       contextual:
+        detail.network_kind ||
         !detail.public ||
         detail.trusted ||
         detail.tor ||
@@ -344,6 +355,8 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
 
   decorateReview(review) {
     const actionKey = [
+      "reopened_browser",
+      "reopened_network",
       "status_changed",
       "note_added",
       "primary_account_changed",
@@ -361,6 +374,7 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
 
     return {
       ...review,
+      automatic: actionKey === "reopened_browser" || actionKey === "reopened_network",
       created_at_display: formatAccountSecurityDateTime(review.created_at),
       action_label: i18n(
         `admin.account_security.correlations.review_actions.${actionKey}`
@@ -589,6 +603,9 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
         if (!group.public) {
           contexts.push(i18n("admin.account_security.correlations.context_nonpublic"));
         }
+        if (group.network_kind) {
+          contexts.push(i18n(`admin.account_security.correlations.networks.${group.network_kind}`));
+        }
         if (group.trusted) {
           contexts.push(i18n("admin.account_security.correlations.context_trusted"));
         }
@@ -653,7 +670,12 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
     const networkContext = this.decorateNetworkContext(group.network_context);
     const contexts = [];
     if (!group.public) { contexts.push(i18n("admin.account_security.correlations.context_nonpublic")); }
-    if (group.trusted) { contexts.push(i18n("admin.account_security.correlations.context_trusted")); }
+    if (group.network_kind) {
+      contexts.push(i18n(`admin.account_security.correlations.networks.${group.network_kind}`));
+    }
+    if (group.trusted) {
+      contexts.push(i18n("admin.account_security.correlations.context_trusted"));
+    }
     if (group.tor) { contexts.push(i18n("admin.account_security.correlations.context_tor")); }
     if (group.hosting) { contexts.push(i18n("admin.account_security.correlations.context_hosting")); }
     if (group.mobile) { contexts.push(i18n("admin.account_security.correlations.context_mobile")); }
@@ -705,6 +727,9 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
     const contexts = [];
     if (!anchor.public) {
       contexts.push(i18n("admin.account_security.correlations.context_nonpublic"));
+    }
+    if (anchor.network_kind) {
+      contexts.push(i18n(`admin.account_security.correlations.networks.${anchor.network_kind}`));
     }
     if (anchor.trusted) {
       contexts.push(i18n("admin.account_security.correlations.context_trusted"));
@@ -1307,11 +1332,107 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
       }
 
       this.stopScanPolling();
+      if (scan?.state === "completed" && !scan?.pairs_failed) {
+        this.networkPending = false;
+      }
       await this.fetchCorrelations({ quiet: true });
     } catch (error) {
       this.stopScanPolling();
       popupAjaxError(error);
     }
+  }
+
+  @action
+  resetFilters() {
+    this.status = "unresolved";
+    this.confidence = "";
+    this.search = "";
+    this.applyFilters();
+  }
+
+  @action
+  filterWork(status) {
+    this.status = status;
+    this.confidence = "";
+    this.search = "";
+    this.activeView = "pairs";
+    this.viewInitialized = true;
+    this.applyFilters();
+  }
+
+  @action
+  searchOnEnter(event) {
+    if (event.key === "Enter") {
+      this.applyFilters();
+    }
+  }
+
+  @action
+  networkChanged() {
+    this.networkPending = true;
+    if (this.registry) {
+      this.registrySearch = "";
+      this.loadRegistry(1);
+    }
+  }
+
+  @action
+  setRegistrySearch(event) {
+    this.registrySearch = event.target.value;
+  }
+
+  @action
+  toggleRegistry(event) {
+    if (event.target.open) {
+      this.loadRegistry(1);
+    }
+  }
+
+  @action
+  async loadRegistry(page) {
+    if (this.registryBusy) {
+      return;
+    }
+    this.registryBusy = true;
+    try {
+      const result = await ajax("/admin/plugins/account-security/correlations/networks.json", {
+        data: { page, search: this.registrySearch },
+      });
+      this.registry = {
+        ...result,
+        previous: result.page - 1,
+        next: result.page + 1,
+        items: result.items.map((row) => ({
+          ...row,
+          label: i18n(`admin.account_security.correlations.networks.${row.kind}`),
+          expiry: formatAccountSecurityDateTime(row.expires_at),
+        })),
+      };
+    } catch (error) {
+      popupAjaxError(error);
+    } finally {
+      this.registryBusy = false;
+    }
+  }
+
+  @action
+  async removeNetwork(row) {
+    if (this.registryBusy || !window.confirm(i18n("admin.account_security.correlations.network_remove_confirm", { ip: row.ip_address }))) {
+      return;
+    }
+    this.registryBusy = true;
+    try {
+      await ajax(`/admin/plugins/account-security/correlations/networks/${row.id}.json`, {
+        type: "DELETE", data: { confirmed: true },
+      });
+      this.networkPending = true;
+    } catch (error) {
+      popupAjaxError(error);
+      return;
+    } finally {
+      this.registryBusy = false;
+    }
+    await this.loadRegistry(this.registry.page);
   }
 
   @action setStatus(event) { this.status = event.target.value; }
@@ -1404,6 +1525,9 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
           confirmed: status === "confirmed_duplicate",
         },
       });
+      if (this.focusedPairId && this.status && status !== item.status) {
+        this.clearFocusedPair();
+      }
       await this.loadCorrelations();
       return true;
     } catch (error) {

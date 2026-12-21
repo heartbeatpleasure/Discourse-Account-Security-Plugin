@@ -59,6 +59,7 @@ en:
         duplicate: "That trusted network already exists."
       correlations:
         disabled: "Account correlation is disabled in settings."
+        network_exists: "This IP is already registered. Remove the earlier entry in the registry to replace it."
         review_note_required: "Add an investigation note before saving this classification."
         policy_user_note_unavailable: "A duplicate-account User Note is not available. Confirm the duplicate, select an account to keep, enable User Notes and make sure a note has not already been added for this account choice."
         policy_user_note_failed: "The duplicate-account User Note could not be added. No account moderation action was performed."

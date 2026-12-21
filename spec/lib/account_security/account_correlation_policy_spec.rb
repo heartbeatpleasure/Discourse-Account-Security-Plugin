@@ -467,4 +467,20 @@ RSpec.describe AccountSecurity::AccountCorrelationPolicy do
     expect(described_class.score(exact_ip_evidence(one, two).merge(browser))).to eq(70)
     expect(described_class.confidence(70)).to eq("very_strong")
   end
+
+  it "excludes classified addresses from IP, proximity and transitions without clearing browser points" do
+    ip = public_ip(ip: "8.8.8.8", network_kind: "vpn")
+    data = exact_ip_evidence(ip)
+    data["auth_proximity_details"] = [{ "ip_address" => "8.8.8.8", "public" => true, "closest_gap_seconds" => 10 }]
+    expect(described_class.score(data)).to eq(0)
+    expect(described_class.store_candidate?(0, data)).to eq(true)
+    data.merge!("browser_continuity_count" => 1, "max_browser_continuity_users" => 2)
+    expect(described_class.score(data)).to eq(25)
+    data["shared_ip_details"] << public_ip(ip: "1.1.1.1")
+    data["public_ip_transition_details"] = [
+      { "from_ip" => "8.8.8.8", "to_ip" => "1.1.1.1", "closest_transition_gap_seconds" => 30,
+        "transition_user_count" => 2, "transition_population_complete" => true },
+    ]
+    expect(described_class.score(data)).to eq(51)
+  end
 end

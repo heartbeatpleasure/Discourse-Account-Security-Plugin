@@ -70,9 +70,9 @@ module ::AccountSecurity
         relation
           .reorder(last_seen_at: :desc, id: :desc)
           .limit(MAX_SOURCE_PAIRS + 1)
-          .pluck(:id, :user_a_id, :user_b_id, :score, :confidence, :status, :evidence)
+          .pluck(:id, :user_a_id, :user_b_id, :score, :confidence, :status, :evidence, :reviewed_at)
       source_pair_limit_reached = raw_rows.length > MAX_SOURCE_PAIRS
-      rows = raw_rows.first(MAX_SOURCE_PAIRS).filter_map do |id, user_a_id, user_b_id, score, confidence, status, evidence|
+      rows = raw_rows.first(MAX_SOURCE_PAIRS).filter_map do |id, user_a_id, user_b_id, score, confidence, status, evidence, reviewed_at|
         next unless evidence.is_a?(Hash)
 
         {
@@ -82,6 +82,7 @@ module ::AccountSecurity
           score: score.to_i,
           confidence: confidence.to_s,
           status: status.to_s,
+          reviewed: !reviewed_at.nil?,
           evidence: evidence,
         }
       end
@@ -94,6 +95,7 @@ module ::AccountSecurity
 
       evidence = row[:evidence]
       return true if row[:status] == "confirmed_duplicate"
+      return false if evidence["classified_context"] == true && row[:status] == "open" && !row[:reviewed]
       return false if evidence["trusted_shared_ip_count"].to_i.positive? &&
         evidence["untrusted_public_ip_count"].to_i.zero? && evidence["browser_continuity_count"].to_i.zero?
 
@@ -178,6 +180,10 @@ module ::AccountSecurity
         user_ids: member_ids,
         account_count: member_ids.length,
         pair_ids: relations.map { |row| row[:id] },
+        work_count: relations.count do |row|
+          row[:status] == "monitor" ||
+            (row[:status] == "open" && (row[:reviewed] || row[:evidence]["classified_context"] != true))
+        end,
         pair_record_count: relations.length,
         relation_count: eligible_relations.length,
         active_relation_count: eligible_relations.length,
@@ -207,6 +213,7 @@ module ::AccountSecurity
           account_ids: Set.new,
           pair_count: 0,
           public: detail["public"] == true,
+          network_kind: detail["network_kind"],
           trusted: detail["trusted"] == true,
           tor: detail["tor"] == true,
           hosting: detail["hosting"] == true,
@@ -230,6 +237,7 @@ module ::AccountSecurity
         account_count: anchor[:account_ids].length,
         pair_count: anchor[:pair_count].to_i,
         public: anchor[:public] == true,
+        network_kind: anchor[:network_kind],
         trusted: anchor[:trusted] == true,
         tor: anchor[:tor] == true,
         hosting: anchor[:hosting] == true,

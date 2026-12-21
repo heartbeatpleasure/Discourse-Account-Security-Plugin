@@ -1,6 +1,8 @@
 import { fn } from "@ember/helper";
 import { on } from "@ember/modifier";
 import RouteTemplate from "ember-route-template";
+import AccountSecurityNetwork from "../../components/account-security-network";
+import { eq } from "discourse/truth-helpers";
 import AccountSecurityCorrelationPair from "../../components/account-security-correlation-pair";
 import AccountSecurityCorrelationPairRow from "../../components/account-security-correlation-pair-row";
 import getURL from "discourse/lib/get-url";
@@ -15,6 +17,13 @@ const settingsUrl = getURL(
 export default RouteTemplate(
   <template>
     <style>
+      .as-net-action { margin-block: .6rem; }
+      .as-net-action summary { cursor: pointer; color: var(--tertiary); font-weight: 600; }
+      .as-net-action form, .as-net-row { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; padding-block: .7rem; }
+      .as-net-row { align-items: center; border-bottom: 1px solid var(--primary-low); overflow-wrap: anywhere; }
+      .as-net-action label { display: grid; gap: .3rem; max-width: 100%; }
+      .as-net-action input, .as-net-action select { max-width: 100%; margin: 0; min-width: 0; }
+      .as-net-action form p { width: 100%; }
       .as-correlation {
         --as-surface: var(--secondary);
         --as-surface-alt: var(--primary-very-low);
@@ -955,7 +964,7 @@ export default RouteTemplate(
       {{#if @controller.data}}
         <section class="as-correlation__metrics">
           <div class="as-correlation__metric"><div class="as-correlation__label">{{i18n "admin.account_security.correlations.enabled"}}</div><div class="as-correlation__value">{{@controller.data.enabled}}</div></div>
-          <div class="as-correlation__metric"><div class="as-correlation__label">{{i18n "admin.account_security.correlations.open"}}</div><div class="as-correlation__value">{{@controller.data.open_count}}</div></div>
+          <div class="as-correlation__metric"><div class="as-correlation__label">{{i18n "admin.account_security.correlations.work"}}</div><div class="as-correlation__value">{{@controller.data.work_count}}</div></div>
           <div class="as-correlation__metric"><div class="as-correlation__label">{{i18n "admin.account_security.correlations.strong"}}</div><div class="as-correlation__value">{{@controller.data.strong_open_count}}</div></div>
         </section>
       {{/if}}
@@ -1204,34 +1213,65 @@ export default RouteTemplate(
       </section>
 
       <section class="as-correlation__panel">
+        <div class="as-net-row">
+          <button type="button" class="btn btn-small" {{on "click" @controller.resetFilters}}>{{i18n "admin.account_security.correlations.reset_work"}}</button>
+          <button type="button" class="btn btn-small" {{on "click" (fn @controller.filterWork "reopened")}}>{{i18n "admin.account_security.correlations.reopened"}} ({{@controller.data.reopened_count}})</button>
+          <button type="button" class="btn btn-small" {{on "click" (fn @controller.filterWork "network_context")}}>{{i18n "admin.account_security.correlations.network_context"}} ({{@controller.data.classified_count}})</button>
+        </div>
         <div class="as-correlation__filters">
           <div class="as-correlation__field">
             <label>{{i18n "admin.account_security.correlations.filter_status"}}</label>
             <select {{on "change" @controller.setStatus}}>
-              <option value="">{{i18n "admin.account_security.all"}}</option>
-              <option value="open">{{i18n "admin.account_security.correlations.statuses.open"}}</option>
-              <option value="monitor">{{i18n "admin.account_security.correlations.statuses.monitor"}}</option>
-              <option value="expected_shared_network">{{i18n "admin.account_security.correlations.statuses.expected_shared_network"}}</option>
-              <option value="confirmed_duplicate">{{i18n "admin.account_security.correlations.statuses.confirmed_duplicate"}}</option>
-              <option value="dismissed">{{i18n "admin.account_security.correlations.statuses.dismissed"}}</option>
+              <option value="unresolved" selected={{eq @controller.status "unresolved"}}>{{i18n "admin.account_security.correlations.work"}}</option>
+              <option value="reopened" selected={{eq @controller.status "reopened"}}>{{i18n "admin.account_security.correlations.reopened"}}</option>
+              <option value="network_context" selected={{eq @controller.status "network_context"}}>{{i18n "admin.account_security.correlations.network_context"}}</option>
+              <option value="" selected={{eq @controller.status ""}}>{{i18n "admin.account_security.all"}}</option>
+              <option value="open" selected={{eq @controller.status "open"}}>{{i18n "admin.account_security.correlations.statuses.open"}}</option>
+              <option value="monitor" selected={{eq @controller.status "monitor"}}>{{i18n "admin.account_security.correlations.statuses.monitor"}}</option>
+              <option value="expected_shared_network" selected={{eq @controller.status "expected_shared_network"}}>{{i18n "admin.account_security.correlations.statuses.expected_shared_network"}}</option>
+              <option value="confirmed_duplicate" selected={{eq @controller.status "confirmed_duplicate"}}>{{i18n "admin.account_security.correlations.statuses.confirmed_duplicate"}}</option>
+              <option value="dismissed" selected={{eq @controller.status "dismissed"}}>{{i18n "admin.account_security.correlations.statuses.dismissed"}}</option>
             </select>
           </div>
           <div class="as-correlation__field">
             <label>{{i18n "admin.account_security.correlations.filter_confidence"}}</label>
             <select {{on "change" @controller.setConfidence}}>
-              <option value="">{{i18n "admin.account_security.all"}}</option>
-              <option value="weak">{{i18n "admin.account_security.correlations.confidences.weak"}}</option>
-              <option value="moderate">{{i18n "admin.account_security.correlations.confidences.moderate"}}</option>
-              <option value="strong">{{i18n "admin.account_security.correlations.confidences.strong"}}</option>
-              <option value="very_strong">{{i18n "admin.account_security.correlations.confidences.very_strong"}}</option>
+              <option value="" selected={{eq @controller.confidence ""}}>{{i18n "admin.account_security.all"}}</option>
+              <option value="weak" selected={{eq @controller.confidence "weak"}}>{{i18n "admin.account_security.correlations.confidences.weak"}}</option>
+              <option value="moderate" selected={{eq @controller.confidence "moderate"}}>{{i18n "admin.account_security.correlations.confidences.moderate"}}</option>
+              <option value="strong" selected={{eq @controller.confidence "strong"}}>{{i18n "admin.account_security.correlations.confidences.strong"}}</option>
+              <option value="very_strong" selected={{eq @controller.confidence "very_strong"}}>{{i18n "admin.account_security.correlations.confidences.very_strong"}}</option>
             </select>
           </div>
           <div class="as-correlation__field">
             <label>{{i18n "admin.account_security.correlations.search"}}</label>
-            <input type="search" placeholder={{i18n "admin.account_security.correlations.search_placeholder"}} value={{@controller.search}} {{on "input" @controller.setSearch}} />
+            <input type="search" placeholder={{i18n "admin.account_security.correlations.search_placeholder"}} value={{@controller.search}} {{on "input" @controller.setSearch}} {{on "keydown" @controller.searchOnEnter}} />
           </div>
           <button class="btn" type="button" {{on "click" @controller.applyFilters}}>{{i18n "admin.account_security.correlations.apply"}}</button>
         </div>
+        <p class="as-correlation__muted">{{i18n "admin.account_security.correlations.work_hint"}}</p>
+        <details class="as-net-action" {{on "toggle" @controller.toggleRegistry}}>
+          <summary>{{i18n "admin.account_security.correlations.registry"}}</summary>
+          <p>{{i18n "admin.account_security.correlations.network_hint"}}</p>
+          <div class="as-net-row">
+            <input type="search" aria-label={{i18n "admin.account_security.correlations.network_search"}} placeholder={{i18n "admin.account_security.correlations.network_search"}} value={{@controller.registrySearch}} {{on "input" @controller.setRegistrySearch}} />
+            <button type="button" class="btn" disabled={{@controller.registryBusy}} {{on "click" (fn @controller.loadRegistry 1)}}>{{i18n "admin.account_security.correlations.apply"}}</button>
+          </div>
+          {{#if @controller.registry}}
+            {{#each @controller.registry.items as |row|}}
+              <div class="as-net-row">
+                <strong>{{row.ip_address}}</strong><span class="as-correlation__badge">{{row.label}}</span>
+                <span>{{row.description}}</span><span>{{row.actor}}</span>
+                <span>{{i18n "admin.account_security.correlations.network_until"}} {{row.expiry}}</span>
+                {{#if row.expired}}<strong>{{i18n "admin.account_security.correlations.network_expired"}}</strong>{{/if}}
+                <button type="button" class="btn btn-small" disabled={{@controller.registryBusy}} {{on "click" (fn @controller.removeNetwork row)}}>{{i18n "admin.account_security.correlations.network_remove"}}</button>
+              </div>
+            {{else}}<p>{{i18n "admin.account_security.correlations.network_empty"}}</p>{{/each}}
+            {{#if @controller.registry.previous}}<button type="button" class="btn" {{on "click" (fn @controller.loadRegistry @controller.registry.previous)}}>{{i18n "admin.account_security.correlations.network_previous"}}</button>{{/if}}
+            {{#if @controller.registry.more}}<button type="button" class="btn" {{on "click" (fn @controller.loadRegistry @controller.registry.next)}}>{{i18n "admin.account_security.correlations.network_next"}}</button>{{/if}}
+          {{/if}}
+        </details>
+        {{#if @controller.networkPending}}<p class="as-correlation__warning" role="status">{{i18n "admin.account_security.correlations.network_saved"}}</p>{{/if}}
         <p class="as-correlation__muted as-correlation__filter-hint">{{i18n "admin.account_security.correlations.filters_apply_views"}}</p>
       </section>
 
@@ -1301,6 +1341,7 @@ export default RouteTemplate(
                         <div class="as-correlation__summary-main">
                           <div class="as-correlation__summary-title">
                             <strong>{{group.account_count_label}}</strong>
+                            <span class="as-correlation__badge">{{i18n "admin.account_security.correlations.work"}} · {{group.work_count}}</span>
                             <span class="as-correlation__muted">{{i18n "admin.account_security.correlations.account_group_label"}}</span>
                           </div>
                           <span class="as-correlation__muted">{{group.relationship_label}}</span>
@@ -1431,6 +1472,7 @@ export default RouteTemplate(
                         </summary>
                         <div class="as-correlation__group-body">
                           <div class="as-correlation__group-meta">
+                            <AccountSecurityNetwork @detail={{group}} @controller={{@controller}} />
                             <span>{{i18n "admin.account_security.correlations.group_registration_accounts" count=group.registration_account_count}}</span>
                             <span>{{i18n "admin.account_security.correlations.group_auth_accounts" count=group.auth_account_count}}</span>
                             {{#if group.temporal_aligned_pair_count}}<span>{{i18n "admin.account_security.correlations.group_temporal_pairs" count=group.temporal_aligned_pair_count}}</span>{{/if}}
