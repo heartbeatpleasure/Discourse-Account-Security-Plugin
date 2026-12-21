@@ -90,17 +90,16 @@ module ::AccountSecurity
 
         signature_count = SessionSignatureRecorder.backfill_active_tokens!
         discovery_pairs, truncated, exact_index, scan_context, temporal_index, diagnostics = build_discovery_context
-        discovery_pairs = Set.new(discovery_pairs)
         diagnostics[:existing_pairs_total] = AccountCorrelation.count
-        diagnostics[:discovery_pair_limit] = MAX_PAIR_CANDIDATES
-        diagnostics[:discovery_pairs_selected] = discovery_pairs.length
+        diagnostics.merge!(scores_lower: 0, scores_higher: 0, lost_strong: 0)
+        diagnostics[:discovery_pairs_selected] = 0
+        diagnostics[:discovery_pairs_deduplicated_against_existing] = 0
         diagnostics[:discovery_truncated] = truncated
 
         processed_since_status = 0
-        scan_record_scope.find_each(batch_size: STATUS_BATCH_SIZE) do |correlation|
+        scan_record_scope.select(:id, :user_a_id, :user_b_id, :score).find_each(batch_size: STATUS_BATCH_SIZE) do |correlation|
           pair = [correlation.user_a_id.to_i, correlation.user_b_id.to_i].sort
-          discovery_pairs.delete(pair)
-          process_pair!(
+          result = process_pair!(
             pair,
             counters: counters,
             source_kind: :existing,
@@ -110,6 +109,14 @@ module ::AccountSecurity
             observed_at: started_at,
             scan_source: scan_source,
           )
+          if result&.correlation
+            before = correlation.score
+            after = result.correlation.score
+            diagnostics[:scores_lower] += 1 if after < before
+            diagnostics[:scores_higher] += 1 if after > before
+            threshold = ScoringCalibration::DEFAULT_PROFILE.fetch("strong_threshold")
+            diagnostics[:lost_strong] += 1 if before >= threshold && after < threshold
+          end
           processed_since_status += 1
           if processed_since_status >= STATUS_BATCH_SIZE
             write_running_status!(
@@ -125,11 +132,16 @@ module ::AccountSecurity
           end
         end
 
-        diagnostics[:discovery_pairs_deduplicated_against_existing] =
-          diagnostics[:discovery_pairs_selected].to_i - discovery_pairs.length
-
-        discovery_pairs.to_a.sort.each_slice(STATUS_BATCH_SIZE) do |batch|
+        discovery_pairs.each_slice(STATUS_BATCH_SIZE) do |batch|
+          diagnostics[:discovery_pairs_selected] += batch.length
+          # Match exact tuples instead of fetching the Cartesian product of both columns.
+          placeholders = Array.new(batch.length, "(?, ?)").join(", ")
+          known = AccountCorrelation
+            .where("(user_a_id, user_b_id) IN (#{placeholders})", *batch.flatten)
+            .pluck(:user_a_id, :user_b_id).to_set
+          diagnostics[:discovery_pairs_deduplicated_against_existing] += known.size
           batch.each do |pair|
+            next if known.include?(pair)
             process_pair!(
               pair,
               counters: counters,
@@ -217,20 +229,26 @@ module ::AccountSecurity
       }.compact
     end
 
-    # Compatibility/introspection helper. The actual full scan processes every
-    # existing persisted correlation independently from the bounded discovery
-    # set, so existing scores can never be starved by the new-candidate cap.
+    # Bounded preview only. run! consumes the full stream.
     def candidate_pairs
       pairs, truncated, exact_index, scan_context, temporal_index, diagnostics = build_discovery_context
-      preview = Set.new(pairs)
+      preview = Set.new(pairs.take(MAX_PAIR_CANDIDATES + 1))
+      if preview.size > MAX_PAIR_CANDIDATES
+        truncated = true
+        preview.delete(preview.to_a.last)
+      end
       existing_pairs_added = 0
       existing_pairs_total = AccountCorrelation.count
 
-      AccountCorrelation.order(:id).pluck(:user_a_id, :user_b_id).each do |user_a_id, user_b_id|
-        break if preview.length >= MAX_PAIR_CANDIDATES
+      AccountCorrelation.select(:id, :user_a_id, :user_b_id).find_each do |record|
+        user_a_id, user_b_id = record.user_a_id, record.user_b_id
         pair = [user_a_id.to_i, user_b_id.to_i].sort
         next if pair.first <= 0 || pair.first == pair.last || preview.include?(pair)
 
+        if preview.length >= MAX_PAIR_CANDIDATES
+          truncated = true
+          break
+        end
         preview << pair
         existing_pairs_added += 1
       end
@@ -238,6 +256,9 @@ module ::AccountSecurity
       diagnostics = diagnostics.merge(
         existing_pairs_total: existing_pairs_total,
         existing_pairs_added: existing_pairs_added,
+        discovery_pair_limit: MAX_PAIR_CANDIDATES,
+        discovery_truncated: truncated,
+        discovery_pairs_selected: preview.size - existing_pairs_added,
         total_candidate_pairs: preview.length,
       )
       [preview.to_a.sort, truncated, exact_index, scan_context, temporal_index, diagnostics]
@@ -245,37 +266,25 @@ module ::AccountSecurity
 
     def build_discovery_context
       exact_index = CoreIpEvidence.build_scan_index
-      pairs = exact_index.pair_set(max_group_users: MAX_GROUP_USERS, max_pairs: MAX_PAIR_CANDIDATES)
-      truncated = pairs.length > MAX_PAIR_CANDIDATES
-      pairs = Set.new(pairs.to_a.sort.first(MAX_PAIR_CANDIDATES)) if truncated
-
-      diagnostics = exact_index.diagnostics.dup
+      exact_index.prepare_discovery!(MAX_GROUP_USERS)
       temporal_index = TemporalCorrelationEvidence.build_scan_index
-      diagnostics.merge!(temporal_index.diagnostics)
       scan_context = AccountCorrelationScanContext.new
+      diagnostics = exact_index.diagnostics.merge(temporal_index.diagnostics).merge(scan_context.diagnostics)
+      pairs = discovery_stream(exact_index, scan_context, diagnostics)
+      [pairs, false, exact_index, scan_context, temporal_index, diagnostics]
+    end
 
-      unless truncated
-        diagnostics.merge!(
-          scan_context.add_candidate_pairs!(
-            pairs,
-            max_group_users: MAX_GROUP_USERS,
-            max_pairs: MAX_PAIR_CANDIDATES,
-          ),
-        )
-        if pairs.length > MAX_PAIR_CANDIDATES
-          pairs = Set.new(pairs.to_a.sort.first(MAX_PAIR_CANDIDATES))
-          truncated = true
+    def discovery_stream(exact_index, scan_context, diagnostics)
+      ids = (exact_index.discovery_user_ids | scan_context.discovery_user_ids).sort
+      diagnostics[:indexed_users] = ids.length
+      Enumerator.new do |stream|
+        ids.each do |id|
+          peers = exact_index.peers_for(id, MAX_GROUP_USERS)
+          diagnostics[:exact_ip_pairs_generated] += peers.size
+          scan_context.append_peers!(peers, id, exact_index, MAX_GROUP_USERS, diagnostics)
+          peers.to_a.sort.each { |other| stream << [id, other] }
         end
-      else
-        diagnostics.merge!(scan_context.diagnostics)
       end
-
-      diagnostics[:discovery_pair_limit] = MAX_PAIR_CANDIDATES
-      diagnostics[:discovery_pairs_selected] = pairs.length
-      diagnostics[:discovery_truncated] = truncated
-      diagnostics[:total_candidate_pairs] = pairs.length
-
-      [pairs.to_a.sort, truncated, exact_index, scan_context, temporal_index, diagnostics]
     end
 
     def process_pair!(pair, counters:, source_kind:, exact_index:, scan_context:, temporal_index:, observed_at:, scan_source:)
@@ -307,9 +316,11 @@ module ::AccountSecurity
         precomputed_supplemental: supplemental,
       )
       count_outcome!(counters, result.outcome)
+      result
     rescue StandardError => e
       counters[:pairs_failed] += 1
       Rails.logger.warn("[account_security] correlation scan pair failed class=#{e.class}")
+      nil
     end
 
     def count_outcome!(counters, outcome)

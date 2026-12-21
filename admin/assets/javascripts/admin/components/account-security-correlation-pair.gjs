@@ -395,6 +395,29 @@ export default class AccountSecurityCorrelationPair extends Component {
           <div class="as-correlation__continuity-note">{{i18n "admin.account_security.correlations.auth_patterns_score_note"}}</div>
         {{/if}}
 
+        {{#if @item.has_day_counts}}
+          <div class="as-correlation__continuity-note">
+            <strong>{{i18n "admin.account_security.correlations.observation_days" a=@item.evidence.observed_days_a b=@item.evidence.observed_days_b}}</strong>
+            {{#if @item.few_days}}
+              <div>{{i18n "admin.account_security.correlations.few_days"}}</div>
+            {{/if}}
+            {{#if @item.incomplete_sources}}
+              <div>{{i18n "admin.account_security.correlations.partial_sources"}}</div>
+            {{/if}}
+            {{#if @item.evidence.from_scan}}
+              <div>{{i18n "admin.account_security.correlations.from_scan"}}</div>
+            {{else}}
+              <div>{{i18n "admin.account_security.correlations.from_pair"}}</div>
+            {{/if}}
+            {{#if @item.show_scan_score}}
+              <div>{{i18n "admin.account_security.correlations.scan_score" score=@item.evidence.last_scan_score}}</div>
+            {{/if}}
+            {{#if @item.show_previous}}
+              <div>{{i18n "admin.account_security.correlations.prior_score" score=@item.evidence.prior_revision_score}}</div>
+            {{/if}}
+          </div>
+        {{/if}}
+
         {{#if @item.score_breakdown.length}}
           <div class="as-correlation__evidence-title">
             <h4>{{i18n "admin.account_security.correlations.score_explanation"}}</h4>

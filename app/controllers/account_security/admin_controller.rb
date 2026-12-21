@@ -1056,6 +1056,11 @@ module ::AccountSecurity
         evidence: {
           scoring_version: evidence["scoring_version"].to_i,
           scoring_revision: evidence["scoring_revision"].to_i,
+          observed_days_a: nonnegative_integer_or_nil(evidence["observed_days_a"]),
+          observed_days_b: nonnegative_integer_or_nil(evidence["observed_days_b"]),
+          prior_revision_score: nonnegative_integer_or_nil(evidence["prior_revision_score"]),
+          last_scan_score: nonnegative_integer_or_nil(evidence["last_scan_score"]),
+          from_scan: %w[scheduled_scan backfill_scan].include?(evidence["last_source"]),
           shared_registration_ip: evidence["shared_registration_ip"] == true,
           shared_registration_ip_public: evidence["shared_registration_ip_public"] == true,
           shared_registration_ip_nonpublic: evidence["shared_registration_ip_nonpublic"] == true,

@@ -81,6 +81,18 @@ module ::AccountSecurity
       evidence["score_breakdown"] = result[:breakdown]
       confidence = AccountCorrelationPolicy.confidence(score)
       existing = AccountCorrelation.find_by(user_a_id: user_a_id, user_b_id: user_b_id)
+      # Retain the pre-upgrade score for staff comparison, never as a floor.
+      previous = existing&.evidence || {}
+      if existing && previous["scoring_revision"].to_i < AccountCorrelationPolicy::SCORING_REVISION
+        evidence["prior_revision_score"] = existing.score
+      elsif previous.key?("prior_revision_score")
+        evidence["prior_revision_score"] = previous["prior_revision_score"]
+      end
+      if precomputed_supplemental.is_a?(Hash)
+        evidence["last_scan_score"] = score
+      elsif previous.key?("last_scan_score")
+        evidence["last_scan_score"] = previous["last_scan_score"]
+      end
       candidate_now = AccountCorrelationPolicy.store_candidate?(score, evidence)
       if existing.blank? && !candidate_now
         return RecalculationResult.new(outcome: "not_candidate", candidate_now: false)
@@ -205,6 +217,7 @@ module ::AccountSecurity
           user_a.id,
           user_b.id,
           shared_ips: exact_details.map { |detail| detail["ip_address"] },
+          exact_details: exact_details,
         )
       end
 
@@ -216,6 +229,9 @@ module ::AccountSecurity
         "auth_pattern_score_effect" => "weighted_v3",
       )
 
+      # Exclude trusted addresses before applying the display limits. Retain the
+      # full context for verified transition endpoints outside the 12-IP preview.
+      exact_details = exact_details.partition { |row| row["trusted"] != true }.flatten(1)
       registration_details = exact_details.select { |detail| both_source?(detail, "registration") }
       current_details = exact_details.select { |detail| both_source?(detail, "current") }
       history_details = exact_details.select { |detail| historical_source?(detail) }
@@ -226,6 +242,11 @@ module ::AccountSecurity
       nonpublic_details = exact_details.reject { |detail| detail["public"] == true }
       trusted_details = exact_details.select { |detail| detail["trusted"] == true }
 
+      eligible_ips = untrusted_public_details.map { |row| row["ip_address"] }.to_set
+      endpoints = Array(temporal["public_ip_transition_details"]).flat_map { |row| row.values_at("from_ip", "to_ip") }.to_set
+      transition_context = untrusted_public_details.drop(MAX_SHARED_IPS_IN_PAYLOAD).filter_map do |row|
+        row.slice("ip_address", "public", "tor", "mobile", "hosting") if endpoints.include?(row["ip_address"])
+      end
       exact_counts = exact_details.map { |detail| detail["user_count"].to_i }
       registration_delta = ((user_a.created_at - user_b.created_at).abs / 60).round
 
@@ -291,6 +312,8 @@ module ::AccountSecurity
         "mobile_shared_ip_count" => exact_details.count { |detail| detail["mobile"] == true },
         "local_blacklist_shared_ip_count" => exact_details.count { |detail| detail["local_blacklist"] == true },
         "shared_ip_details" => exact_details.first(MAX_SHARED_IPS_IN_PAYLOAD),
+        "transition_ip_context" => transition_context,
+        "scoring_proximity_ip_count_24h" => scoring_proximity_count(temporal, eligible_ips, trusted_details),
         # Keep the v2 shared-network fields unchanged. The independent fields
         # give scoring v3 a deduplicated network signal so an IPv4 /32 (or an
         # IPv6 familiarity network containing an already shared exact IP) is
@@ -319,7 +342,7 @@ module ::AccountSecurity
         "max_browser_continuity_users" => browser[:max_users].to_i,
         "repeated_browser_continuity_count" => browser[:repeated_count].to_i,
         "browser_continuity_paired_observations" => browser[:paired_observations].to_i,
-        "browser_continuity_span_days" => browser[:span_days].to_i,
+        "browser_continuity_span_days" => (browser[:max_span_days] || browser[:span_days]).to_i,
         "browser_account_switch_count" => browser[:account_switch_count].to_i,
         "browser_account_switch_closest_gap_seconds" => browser[:account_switch_closest_gap_seconds],
         "browser_account_switch_within_1h_count" => browser[:account_switch_within_1h_count].to_i,
@@ -336,10 +359,19 @@ module ::AccountSecurity
       }.merge(temporal)
     end
 
+    def scoring_proximity_count(temporal, eligible_ips, trusted_details)
+      return temporal["auth_proximity_public_ip_within_24h_count"].to_i if trusted_details.empty?
+      Array(temporal["auth_proximity_details"]).count do |row|
+        eligible_ips.include?(row["ip_address"]) && row["within_24h_count"].to_i.positive?
+      end
+    end
+
     def normalize_temporal_evidence(value)
       return TemporalCorrelationEvidence.empty_evidence unless value.is_a?(Hash)
 
       TemporalCorrelationEvidence.empty_evidence.merge(value.slice(
+        "observed_days_a",
+        "observed_days_b",
         "temporal_evidence_version",
         "temporal_auth_history_complete",
         "session_observation_history_complete",
@@ -493,8 +525,10 @@ module ::AccountSecurity
     end
 
     def distinct_users_on_network(network)
-      ids = UserNetwork.where(network_key: network).distinct.pluck(:user_id)
-      ids |= SessionSignature.where(network_key: network).distinct.pluck(:user_id)
+      cutoff = SessionSignatureRecorder.retention_cutoff
+      scope = AccountSecurity.eligible_correlation_users.select(:id)
+      ids = UserNetwork.where(network_key: network, user_id: scope).where("last_seen_at >= ?", cutoff).distinct.pluck(:user_id)
+      ids |= SessionSignature.where(network_key: network, user_id: scope).where("last_seen_at >= ?", cutoff).distinct.pluck(:user_id)
       ids.length
     end
 
@@ -584,8 +618,6 @@ module ::AccountSecurity
 
     def trusted_network?(network)
       TrustedNetwork.active.where("?::inet <<= network", network.to_s).exists?
-    rescue ActiveRecord::StatementInvalid
-      false
     end
 
     def safe_source(value)

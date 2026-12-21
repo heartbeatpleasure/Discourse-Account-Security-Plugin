@@ -129,9 +129,10 @@ module ::AccountSecurity
 
     def update_existing_record!(record, observed_at, increment_existing:)
       record.with_lock do
+        separate_visit = (observed_at - record.last_seen_at).abs > 10.minutes
         record.first_seen_at = [record.first_seen_at, observed_at].compact.min
         record.last_seen_at = [record.last_seen_at, observed_at].compact.max
-        if increment_existing
+        if increment_existing && separate_visit
           record.observation_count = record.observation_count.to_i + 1
         end
         record.save!

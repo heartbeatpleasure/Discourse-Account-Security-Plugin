@@ -56,6 +56,47 @@ module ::AccountSecurity
         diagnostics[key] += 1 if diagnostics.key?(key)
       end
 
+      # Enumerate one lower account ID at a time. Never materialize the full
+      # cross product, even when the number of qualifying pairs exceeds 20k.
+      def discovery_user_ids
+        @by_user.keys
+      end
+
+      def prepare_discovery!(max_group_users)
+        @registration_groups = {}
+        @by_ip.each do |ip, members|
+          next if members.size < 2
+          diagnostics[:exact_ip_groups] += 1
+          key = IpNormalizer.normalize_public(ip).present? ? :public_ip_groups : :nonpublic_ip_groups
+          diagnostics[key] += 1
+          next if members.size <= max_group_users
+
+          diagnostics[:large_ip_groups_skipped] += 1
+          record_large_group_summary(ip, members.size)
+          registrations = members.filter_map { |id, sources| id if sources.include?("registration") }
+          @registration_groups[ip] = registrations if registrations.size.between?(2, max_group_users)
+        end
+      end
+
+      def shared_address?(a, b)
+        left = @by_user.fetch(a, {})
+        right = @by_user.fetch(b, {})
+        left.any? { |ip, _| right.key?(ip) }
+      end
+
+      def peers_for(id, max_group_users)
+        peers = Set.new
+        @by_user.fetch(id, {}).each do |ip, sources|
+          members = @by_ip.fetch(ip)
+          if members.size <= max_group_users
+            members.each_key { |other| peers << other if other > id }
+          elsif sources.include?("registration")
+            @registration_groups[ip]&.each { |other| peers << other if other > id }
+          end
+        end
+        peers
+      end
+
       def pair_set(max_group_users:, max_pairs:)
         pairs = Set.new
 
@@ -211,7 +252,7 @@ module ::AccountSecurity
       index
     rescue ActiveRecord::StatementInvalid => e
       Rails.logger.warn("[account_security] core IP scan index failed class=#{e.class}")
-      ScanIndex.new
+      raise
     end
 
     def candidate_user_ids_for_ip(ip_value, current_user_id:, max_group_users:)
@@ -264,7 +305,7 @@ module ::AccountSecurity
       end.sort_by { |detail| detail_sort_key(detail) }
     rescue ActiveRecord::StatementInvalid => e
       Rails.logger.warn("[account_security] pair IP evidence failed class=#{e.class}")
-      []
+      raise
     end
 
     def user_ip_sources(user_id)
@@ -365,8 +406,6 @@ module ::AccountSecurity
         hosting: usage_downcase.match?(/data center|hosting|transit|content delivery/),
         mobile: usage_downcase.include?("mobile"),
       }
-    rescue ActiveRecord::StatementInvalid
-      { public: public_ip.present?, trusted: false, tor: false, local_blacklist: false, hosting: false, mobile: false }
     end
 
     def distinct_user_count(ip_value)
@@ -402,8 +441,6 @@ module ::AccountSecurity
     def trusted_ip?(ip)
       return false if ip.blank?
       TrustedNetwork.active.where("?::inet <<= network", ip.to_s).exists?
-    rescue ActiveRecord::StatementInvalid
-      false
     end
 
     def add_source!(data, ip_value, source)

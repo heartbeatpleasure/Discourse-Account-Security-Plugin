@@ -177,4 +177,26 @@ RSpec.describe AccountSecurity::AccountCorrelationScanner do
     expect(described_class.health_history[:last_failure_at]).to be_present
   end
 
+  it "streams past the preview limit with no repeated pair or missing tail" do
+    index = AccountSecurity::CoreIpEvidence::ScanIndex.new
+    context = AccountSecurity::AccountCorrelationScanContext.new
+    110.times do |group|
+      20.times { |offset| index.add(100_000 + group * 20 + offset, "10.0.0.#{group}", "history") }
+    end
+    index.prepare_discovery!(20)
+    stream = described_class.discovery_stream(index, context, index.diagnostics.dup)
+    pairs = stream.select { |a, _b| a >= 100_000 }
+    expect(pairs.size).to eq(20_900)
+    expect(pairs.uniq.size).to eq(pairs.size)
+    expect(pairs.last).to eq([102_198, 102_199])
+  end
+
+  it "finds a small registration subgroup without expanding a crowded IP" do
+    index = AccountSecurity::CoreIpEvidence::ScanIndex.new
+    (1..100).each { |id| index.add(id, "8.8.8.8", "history") }
+    [1, 100].each { |id| index.add(id, "8.8.8.8", "registration") }
+    index.prepare_discovery!(20)
+    expect(index.peers_for(1, 20).to_a).to eq([100])
+    expect(index.peers_for(2, 20)).to be_empty
+  end
 end

@@ -6,7 +6,7 @@ module ::AccountSecurity
   module TemporalCorrelationEvidence
     module_function
 
-    EVIDENCE_VERSION = 5
+    EVIDENCE_VERSION = 6
     AUTH_PATTERN_EVIDENCE_VERSION = 4
     MAX_AUTH_ROWS = 100_000
     MAX_PAIR_AUTH_ROWS_PER_USER = 5_000
@@ -144,6 +144,7 @@ module ::AccountSecurity
           source: "auth_session",
         }
         @auth_events_by_user[user_id] << event
+        @day_counts&.delete(user_id)
         @normalized_auth_events_cache.delete(user_id)
         @auth_events_by_ip_cache.delete(user_id)
         @auth_signature_counts_cache.delete(user_id)
@@ -167,6 +168,7 @@ module ::AccountSecurity
         add(user_id, ip, "session_observation", time)
         event = { ip: ip, at: time, signature: signature, source: "session_observation" }
         @auth_events_by_user[user_id] << event
+        @day_counts&.delete(user_id)
         @normalized_auth_events_cache.delete(user_id)
         @auth_events_by_ip_cache.delete(user_id)
         @auth_signature_counts_cache.delete(user_id)
@@ -194,6 +196,37 @@ module ::AccountSecurity
         diagnostics[:auth_pattern_history_complete] = false
         diagnostics[:temporal_ip_population_complete] = false
         diagnostics[:public_transition_population_complete] = false
+      end
+
+      # Only use a targeted population query on the pair path. Never mark the
+      # global client/transition population complete on the strength of two users.
+      def resolve_pair_windows!(evidence, exact_details)
+        return evidence unless pattern_history_complete?
+        by_ip = exact_details.index_by { |row| row["ip_address"] }
+        Array(evidence["temporal_ip_details"]).each do |row|
+          ip = row["ip_address"]
+          detail = by_ip[ip]
+          next unless detail && detail["public"] && !detail["trusted"]
+          window = TEMPORAL_POPULATION_WINDOWS.find { |_key, seconds| row["closest_gap_seconds"] <= seconds }
+          if window
+            key, seconds = window
+            if detail["user_count"] == 2
+              count = 2
+            else
+              times = @times_by_ip.fetch(ip).values.map { |values| normalized_times(values) }
+              next unless times.length == 2
+              pair = closest_pair(*times)
+              center = midpoint(pair[:a], pair[:b])
+              count = TemporalCorrelationEvidence.window_population(ip, center, seconds)
+              next if count < 2
+            end
+            row["temporal_population_#{key}"] = count
+            maximum = "max_temporal_ip_#{key}"
+            evidence[maximum] = [evidence[maximum].to_i, count].max
+          end
+          row["temporal_population_complete"] = true
+        end
+        evidence
       end
 
       def evidence_for_pair(user_a_id, user_b_id, shared_ips: nil)
@@ -270,10 +303,17 @@ module ::AccountSecurity
           "temporal_ip_details" => details.first(MAX_DETAILS),
           "temporal_ip_details_truncated" => details.length > MAX_DETAILS,
           "temporal_score_effect" => "none",
+          "observed_days_a" => observed_days(user_a_id),
+          "observed_days_b" => observed_days(user_b_id),
         }.compact.merge(authentication_pattern_evidence(user_a_id, user_b_id, shared_ips: ips))
       end
 
       private
+
+      def observed_days(user_id)
+        @day_counts ||= {}
+        @day_counts[user_id] ||= auth_events_for(user_id).map { |event| event[:at].to_i.div(86_400) }.uniq.length
+      end
 
       def authentication_pattern_evidence(user_a_id, user_b_id, shared_ips:)
         events_a = auth_events_for(user_a_id)
@@ -516,10 +556,6 @@ module ::AccountSecurity
         public_events.each do |event|
           if collapsed.empty? || collapsed.last[:ip] != event[:ip]
             collapsed << event
-          else
-            # Keep the latest observation on the same IP so the transition time
-            # reflects when the next distinct public IP was first observed.
-            collapsed[-1] = event
           end
         end
 
@@ -721,10 +757,31 @@ module ::AccountSecurity
       index
     rescue ActiveRecord::StatementInvalid => e
       Rails.logger.warn("[account_security] temporal correlation scan index failed class=#{e.class}")
-      ScanIndex.new
+      raise
     end
 
-    def for_pair(user_a_id, user_b_id, shared_ips: nil)
+    # Same eligibility, sources and midpoint window as the full index. UNION
+    # deduplicates users across all sources without loading their events in Ruby.
+    def window_population(ip, center, seconds)
+      interval = (center - seconds / 2.0)..(center + seconds / 2.0)
+      eligible = AccountSecurity.eligible_correlation_users
+      ids = eligible.select(:id)
+      sources = [eligible.where(registration_ip_address: ip, created_at: interval).select(:id)]
+      if defined?(::UserIpAddressHistory)
+        sources << ::UserIpAddressHistory.where(user_id: ids, ip_address: ip, created_at: interval).select(:user_id)
+      end
+      if defined?(::UserAuthTokenLog)
+        sources << ::UserAuthTokenLog.where(user_id: ids, client_ip: ip, action: "generate", created_at: interval).select(:user_id)
+      end
+      if defined?(::AccountSecurity::SessionObservation) && SiteSetting.account_security_session_observation_enabled
+        sources << SessionObservation.where(user_id: ids, ip_address: ip, observed_at: interval)
+          .where("observed_at >= ?", SESSION_OBSERVATION_EVIDENCE_HORIZON.ago).select(:user_id)
+      end
+      sql = sources.map { |relation| relation.reorder(nil).to_sql }.join(" UNION ")
+      User.connection.select_value("SELECT COUNT(*) FROM (#{sql}) AS window_users").to_i
+    end
+
+    def for_pair(user_a_id, user_b_id, shared_ips: nil, exact_details: nil)
       ids = [user_a_id.to_i, user_b_id.to_i].uniq.select(&:positive?)
       return empty_evidence if ids.length != 2
 
@@ -782,10 +839,11 @@ module ::AccountSecurity
         index.mark_session_log_truncated! if session_history_truncated
       end
 
-      index.evidence_for_pair(user_a_id, user_b_id, shared_ips: shared_ips)
+      evidence = index.evidence_for_pair(user_a_id, user_b_id, shared_ips: shared_ips)
+      exact_details ? index.resolve_pair_windows!(evidence, exact_details) : evidence
     rescue ActiveRecord::StatementInvalid => e
       Rails.logger.warn("[account_security] temporal correlation pair lookup failed class=#{e.class}")
-      empty_evidence
+      raise
     end
 
     def empty_auth_pattern_evidence

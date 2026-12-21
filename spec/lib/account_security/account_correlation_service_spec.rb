@@ -285,4 +285,21 @@ RSpec.describe AccountSecurity::AccountCorrelationService do
     expect(evidence["max_public_ip_transition_users"]).to eq(2)
   end
 
+  it "counts the same IP window on demand as in a full scan and retains the old review" do
+    now = Time.zone.now.change(usec: 0)
+    ip = "8.8.8.8"
+    user_a.update_columns(registration_ip_address: ip, created_at: now - 5.minutes)
+    user_b.update_columns(registration_ip_address: ip, created_at: now)
+    Fabricate(:user).update_columns(registration_ip_address: ip, created_at: now - 10.days)
+    live = described_class.build_evidence(user_a, user_b)
+    full = AccountSecurity::TemporalCorrelationEvidence.build_scan_index
+      .evidence_for_pair(user_a.id, user_b.id, shared_ips: [ip])
+    expect(live["temporal_ip_details"].first["temporal_population_users_24h"]).to eq(2)
+    expect(full["temporal_ip_details"].first["temporal_population_users_24h"]).to eq(2)
+    pair = described_class.recalculate_pair!(user_a.id, user_b.id)
+    pair.update_columns(status: "monitor", score: 11, evidence: { "scoring_revision" => 2 })
+    updated = described_class.recalculate_pair!(user_a.id, user_b.id)
+    expect(updated.status).to eq("monitor")
+    expect(updated.evidence["prior_revision_score"]).to eq(11)
+  end
 end

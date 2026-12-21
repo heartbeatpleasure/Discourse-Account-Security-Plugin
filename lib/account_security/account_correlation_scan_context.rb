@@ -43,6 +43,36 @@ module ::AccountSecurity
       end
     end
 
+    def discovery_user_ids
+      @networks_by_user.keys | @browser_tokens_by_user.keys
+    end
+
+    def append_peers!(peers, id, exact_index, max_group_users, counts)
+      [
+        [@networks_by_user, @network_users, :network_pairs_added],
+        [@signatures_by_user, @signature_users, :signature_pairs_added],
+        [@browser_tokens_by_user, @browser_token_users, :browser_pairs_added],
+      ].each do |by_user, groups, counter|
+        by_user.fetch(id, []).each do |key|
+          members = groups.fetch(key)
+          next unless members.size.between?(2, max_group_users)
+          members.each do |other|
+            next if other <= id || peers.include?(other)
+            # Rescue a pair on a crowded IP only with additional support.
+            # A browser token alone must never create a pair.
+            if counter == :browser_pairs_added && !exact_index.shared_address?(id, other)
+              supported = @signatures_by_user.fetch(id, []).any? do |_network, signature|
+                @client_signature_users.fetch(signature, []).include?(other)
+              end
+              next unless supported
+            end
+            peers << other
+            counts[counter] = counts[counter].to_i + 1
+          end
+        end
+      end
+    end
+
     def add_candidate_pairs!(pairs, max_group_users:, max_pairs:)
       diagnostics[:network_pairs_added] = add_group_pairs!(
         pairs,
@@ -144,6 +174,7 @@ module ::AccountSecurity
       end
     rescue ActiveRecord::StatementInvalid => e
       Rails.logger.warn("[account_security] correlation scan network preload failed class=#{e.class}")
+      raise
     end
 
     def load_signatures!
@@ -173,6 +204,7 @@ module ::AccountSecurity
     rescue ActiveRecord::StatementInvalid => e
       @session_signature_population_complete = false
       Rails.logger.warn("[account_security] correlation scan signature preload failed class=#{e.class}")
+      raise
     end
 
     def load_browser_continuity!
@@ -197,6 +229,7 @@ module ::AccountSecurity
         end
     rescue ActiveRecord::StatementInvalid => e
       Rails.logger.warn("[account_security] correlation scan browser-continuity preload failed class=#{e.class}")
+      raise
     end
 
 
@@ -204,7 +237,7 @@ module ::AccountSecurity
       return unless defined?(SessionObservation)
 
       shared_tokens = @browser_token_users.filter_map do |token, users|
-        token if users.length.between?(2, BrowserContinuityRecorder::MAX_GROUP_USERS)
+        token if users.length >= 2
       end
       return if shared_tokens.empty?
 
@@ -227,6 +260,7 @@ module ::AccountSecurity
       @browser_switch_history_complete = false
       diagnostics[:browser_switch_history_complete] = false
       Rails.logger.warn("[account_security] correlation scan browser-switch preload failed class=#{e.class}")
+      raise
     end
 
     def observation_summary(keys, meta_a, meta_b)
@@ -290,8 +324,6 @@ module ::AccountSecurity
       rescue IPAddr::InvalidAddressError
         nil
       end
-    rescue ActiveRecord::StatementInvalid
-      []
     end
 
     def eligible_user_ids_scope

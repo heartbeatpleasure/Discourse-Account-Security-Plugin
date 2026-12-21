@@ -103,4 +103,19 @@ RSpec.describe AccountSecurity::BrowserContinuityRecorder do
     expect(initial.last_seen_at).to be >= later
   end
 
+  it "measures direct switch boundaries without skipping an intervening user" do
+    now = Time.zone.now
+    rows = [["t", 1, now], ["t", 2, now + 5.minutes], ["t", 2, now + 1.day]]
+    expect(described_class.switch_summary_from_rows(rows, 1, 2)[:account_switch_closest_gap_seconds]).to eq(300)
+    rows.insert(1, ["t", 3, now + 1.minute])
+    expect(described_class.switch_summary_from_rows(rows, 1, 2)[:account_switch_count]).to eq(0)
+  end
+
+  it "counts login and the immediate page observation as one browser visit" do
+    now = Time.zone.now
+    [now, now + 10.seconds].each do |at|
+      described_class.record!(user_id: user_a.id, token_hash: "a" * 64, observed_at: at, recalculate: false)
+    end
+    expect(AccountSecurity::BrowserContinuity.find_by!(user_id: user_a.id).observation_count).to eq(1)
+  end
 end

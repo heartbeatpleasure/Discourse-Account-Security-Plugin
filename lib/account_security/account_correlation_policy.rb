@@ -5,7 +5,7 @@ module ::AccountSecurity
     module_function
 
     SCORING_VERSION = 3
-    SCORING_REVISION = 2
+    SCORING_REVISION = 3
 
     GROUP_CAPS = {
       exact_public_ip: 45,
@@ -73,6 +73,7 @@ module ::AccountSecurity
         total = guarded_score
       end
 
+      add_breakdown!(breakdown, "score_limit", 100 - total, 1) if total > 100
       { score: total.clamp(0, 100), breakdown: breakdown }
     end
 
@@ -159,7 +160,9 @@ module ::AccountSecurity
       return score_result(0, 0) if scored.empty?
 
       best = scored.max_by { |item| item[:points] }
-      repeat_count = nonnegative_integer(data["auth_proximity_public_ip_within_24h_count"])
+      repeat_count = nonnegative_integer(
+        data.fetch("scoring_proximity_ip_count_24h", data["auth_proximity_public_ip_within_24h_count"]),
+      )
       repeat_bonus =
         if repeat_count >= 8
           3
@@ -191,9 +194,13 @@ module ::AccountSecurity
         decay = transition_time_decay(gap, profile)
         next if decay.zero?
 
-        from_context = ip_context[from_ip] || transition_endpoint_context(from_ip, data)
-        to_context = ip_context[to_ip] || transition_endpoint_context(to_ip, data)
+        from_context = ip_context[from_ip]
+        to_context = ip_context[to_ip]
+        # Never assume that unverified endpoints were ordinary public addresses.
         next if from_context.blank? || to_context.blank?
+        if from_ip.include?(":") && to_ip.include?(":")
+          next if IpNormalizer.familiarity_network(from_ip) == IpNormalizer.familiarity_network(to_ip)
+        end
 
         population_complete = truthy?(raw["transition_population_complete"]) || truthy?(data["public_ip_transition_population_complete"])
         transition_users = transition_population_for_gap(raw, gap)
@@ -303,7 +310,11 @@ module ::AccountSecurity
       details = Array(data["shared_ip_details"]).select do |detail|
         detail.is_a?(Hash) && truthy?(detail["public"]) && !truthy?(detail["trusted"])
       end
-      return aggregate_public_ip_candidates(data, profile) if details.empty?
+      # Only legacy records without per-IP evidence need the aggregate fallback.
+      if details.empty?
+        return [] if Array(data["shared_ip_details"]).any?
+        return aggregate_public_ip_candidates(data, profile)
+      end
 
       temporal = Array(data["temporal_ip_details"]).select { |row| row.is_a?(Hash) }.index_by { |row| row["ip_address"].to_s }
       population_complete = truthy?(data["exact_ip_population_complete"])
@@ -312,7 +323,13 @@ module ::AccountSecurity
         ip = detail["ip_address"].to_s
         temporal_detail = temporal[ip]
         users = effective_ip_population(detail, temporal_detail)
-        rarity_complete = population_complete && (temporal_detail.blank? || !temporal_detail.key?("temporal_population_complete") || truthy?(temporal_detail["temporal_population_complete"]))
+        # A complete lifetime count of two already bounds every shorter window.
+        # Missing timing rows for unrelated accounts must not penalise that IP.
+        rarity_complete = population_complete && (
+          detail["user_count"].to_i == 2 || temporal_detail.blank? ||
+          !temporal_detail.key?("temporal_population_complete") ||
+          truthy?(temporal_detail["temporal_population_complete"])
+        )
         context = ip_context_factor(detail, profile)
 
         {
@@ -328,7 +345,7 @@ module ::AccountSecurity
 
     def aggregate_public_ip_candidates(data, profile = nil)
       count = nonnegative_integer(data["untrusted_public_ip_count"])
-      count = nonnegative_integer(data["shared_public_ip_count"]) if count.zero?
+      count = nonnegative_integer(data["shared_public_ip_count"]) unless data.key?("untrusted_public_ip_count")
       return [] if count.zero?
 
       users = positive_integer_or_nil(data["max_shared_exact_ip_users"])
@@ -346,7 +363,7 @@ module ::AccountSecurity
     end
 
     def transition_endpoint_contexts(data, profile = nil)
-      Array(data["shared_ip_details"]).each_with_object({}) do |detail, memo|
+      (Array(data["shared_ip_details"]) + Array(data["transition_ip_context"])).each_with_object({}) do |detail, memo|
         next unless detail.is_a?(Hash) && truthy?(detail["public"]) && !truthy?(detail["trusted"])
 
         ip = detail["ip_address"].to_s
@@ -355,19 +372,6 @@ module ::AccountSecurity
         context = ip_context_factor(detail, profile)
         memo[ip] = { ip_address: ip, context_factor: context }
       end
-    end
-
-    def transition_endpoint_context(ip, data)
-      # A transition endpoint may no longer be part of the current exact-IP
-      # intersection. In that case use a conservative neutral-public estimate
-      # rather than discarding a legitimate historical A -> B pattern.
-      {
-        ip_address: ip,
-        # A capped-out historical endpoint has no safe per-IP context available
-        # in the persisted payload. Use a conservative half-weight rather than
-        # assuming an ordinary residential address.
-        context_factor: 0.50,
-      }
     end
 
     def effective_ip_population(detail, temporal_detail)
@@ -478,14 +482,9 @@ module ::AccountSecurity
 
     def very_strong_eligible?(exact_ip:, temporal:, transition:, browser:, client:, ipv6:)
       network_strength = exact_ip[:points] + temporal[:points] + transition[:points] + ipv6[:points]
-      multiple_families =
-        (browser[:points] >= 15 && network_strength >= 25) ||
+      (browser[:points] >= 15 && network_strength >= 25) ||
         (client[:points] >= 7 && exact_ip[:points] >= 35 &&
           (temporal[:points] >= 5 || transition[:points] >= 8))
-      exceptional_network_sequence =
-        exact_ip[:points] >= 30 && transition[:points] >= 14 && transition[:best_gap].to_i <= 7.days.to_i
-
-      multiple_families || exceptional_network_sequence
     end
 
     def diminishing_weight(index, weights, fallback)

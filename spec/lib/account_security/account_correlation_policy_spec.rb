@@ -408,4 +408,32 @@ RSpec.describe AccountSecurity::AccountCorrelationPolicy do
     expect(described_class.context_only_reason(internal)).to eq("shared_internal_network")
   end
 
+  it "never resurrects trusted addresses through fallback counts or transitions" do
+    data = exact_ip_evidence(public_ip(ip: "8.8.8.8", trusted: true), public_ip(ip: "1.1.1.1", trusted: true))
+    data["registration_delta_minutes"] = 5
+    data["public_ip_transition_details"] = [
+      { "from_ip" => "8.8.8.8", "to_ip" => "1.1.1.1", "closest_transition_gap_seconds" => 300 },
+    ]
+    expect(described_class.score(data)).to eq(0)
+    expect(described_class.score(data.except("shared_ip_details"))).to eq(0)
+    expect(described_class.store_candidate?(0, data)).to eq(true)
+  end
+
+  it "keeps a synchronized network-only sequence strong and requires extra evidence for very strong" do
+    data = exact_ip_evidence(public_ip(ip: "8.8.8.8"), public_ip(ip: "1.1.1.1"))
+    data["auth_proximity_details"] = [{ "ip_address" => "8.8.8.8", "public" => true, "closest_gap_seconds" => 60 }]
+    data["public_ip_transition_details"] = [
+      { "from_ip" => "8.8.8.8", "to_ip" => "1.1.1.1", "closest_transition_gap_seconds" => 60,
+        "transition_user_count" => 2, "transition_population_complete" => true },
+    ]
+    expect(described_class.score(data)).to eq(69)
+    data.merge!("browser_continuity_count" => 1, "max_browser_continuity_users" => 2)
+    expect(described_class.score(data)).to eq(100)
+  end
+
+  it "keeps weak exact matches visible" do
+    data = exact_ip_evidence(public_ip(ip: "8.8.8.8", users: 8))
+    expect(described_class.score(data)).to eq(11)
+    expect(described_class.store_candidate?(11, data)).to eq(true)
+  end
 end

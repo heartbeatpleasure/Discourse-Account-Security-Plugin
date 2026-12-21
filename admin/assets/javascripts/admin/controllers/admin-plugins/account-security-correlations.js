@@ -476,6 +476,17 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
       shared_ip_details: (evidence.shared_ip_details || []).map((detail) =>
         this.decorateIpDetail(detail, userA, userB)
       ),
+      has_day_counts:
+        Number.isInteger(evidence.observed_days_a) &&
+        Number.isInteger(evidence.observed_days_b),
+      few_days: Math.min(evidence.observed_days_a, evidence.observed_days_b) < 2,
+      show_previous: Number.isInteger(evidence.prior_revision_score),
+      show_scan_score: !evidence.from_scan && Number.isInteger(evidence.last_scan_score),
+      incomplete_sources:
+        evidence.combined_session_login_history_complete !== true ||
+        evidence.exact_ip_population_complete !== true ||
+        (evidence.browser_continuity_count > 0 &&
+          evidence.browser_account_switch_history_complete !== true),
       score_breakdown: (evidence.score_breakdown || []).map((entry) =>
         this.decorateBreakdown(entry)
       ),
@@ -536,6 +547,11 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
 
     const diagnostics = scan.diagnostics || {};
     const diagnosticCards = [
+      ["diagnostics_indexed_users", diagnostics.indexed_users],
+      ["diagnostics_browser_pairs", diagnostics.browser_pairs_added],
+      ["diagnostics_lower", diagnostics.scores_lower],
+      ["diagnostics_higher", diagnostics.scores_higher],
+      ["diagnostics_lost_strong", diagnostics.lost_strong],
       ["diagnostics_registration_rows", diagnostics.registration_rows],
       ["diagnostics_current_rows", diagnostics.current_rows],
       ["diagnostics_history_rows", diagnostics.history_rows],

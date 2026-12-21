@@ -90,9 +90,11 @@ module ::AccountSecurity
 
     def update_existing_record!(record, observed_at)
       record.with_lock do
+        # The login hook and the first page observation may report one visit twice.
+        separate_visit = (observed_at - record.last_seen_at).abs > 10.minutes
         record.first_seen_at = [record.first_seen_at, observed_at].compact.min
         record.last_seen_at = [record.last_seen_at, observed_at].compact.max
-        record.observation_count = record.observation_count.to_i + 1
+        record.observation_count = record.observation_count.to_i + 1 if separate_visit
         record.save!
       end
       record
@@ -185,7 +187,7 @@ module ::AccountSecurity
 
       rows =
         SessionObservation
-          .where(user_id: [user_a_id.to_i, user_b_id.to_i], browser_token_hash: tokens)
+          .where(browser_token_hash: tokens)
           .where("observed_at >= ?", retention_cutoff)
           .order(:browser_token_hash, :observed_at, :id)
           .limit(10_001)
@@ -203,21 +205,12 @@ module ::AccountSecurity
       gaps = []
 
       Array(rows).group_by { |row| row[0].to_s }.each_value do |token_rows|
-        collapsed = []
-        token_rows.sort_by { |row| row[2] }.each do |_token, user_id, observed_at|
-          user_id = user_id.to_i
-          next unless pair_ids.include?(user_id) && observed_at.present?
-
-          if collapsed.last&.dig(:user_id) == user_id
-            collapsed[-1] = { user_id: user_id, at: observed_at }
-          else
-            collapsed << { user_id: user_id, at: observed_at }
-          end
-        end
-
-        collapsed.each_cons(2) do |left, right|
-          next if left[:user_id] == right[:user_id]
-          gaps << (right[:at] - left[:at]).abs.to_i
+        # Rows are ordered by token, observation time and id by both callers.
+        # Keep intervening accounts. Only neighbouring observations can be a switch.
+        token_rows.each_cons(2) do |left, right|
+          next if left[2].nil? || right[2].nil?
+          next unless [left[1].to_i, right[1].to_i].sort == pair_ids
+          gaps << (right[2] - left[2]).abs.to_i
         end
       end
 

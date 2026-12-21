@@ -378,4 +378,18 @@ RSpec.describe "authentication pattern evidence" do
     expect(detail).not_to have_key("transition_user_count_24h")
   end
 
+  it "keeps the first sighting at the destination and counts distinct activity days" do
+    index = AccountSecurity::TemporalCorrelationEvidence::ScanIndex.new(
+      population_complete: true, auth_history_complete: true, session_history_complete: true,
+    )
+    now = Time.utc(2026, 1, 1, 12)
+    [1, 2].each do |id|
+      index.add_session_event(id, "1.1.1.1", nil, now)
+      index.add_session_event(id, "8.8.8.8", nil, now + 1.day + id * 300)
+    end
+    index.add_session_event(2, "8.8.8.8", nil, now + 14.days)
+    data = index.evidence_for_pair(1, 2)
+    expect(data["public_ip_transition_closest_gap_seconds"]).to eq(300)
+    expect(data.values_at("observed_days_a", "observed_days_b")).to eq([2, 3])
+  end
 end

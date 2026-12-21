@@ -93,6 +93,10 @@ module ::AccountSecurity
       return false if EXCLUDED_EDGE_STATUSES.include?(row[:status])
 
       evidence = row[:evidence]
+      return true if row[:status] == "confirmed_duplicate"
+      return false if evidence["trusted_shared_ip_count"].to_i.positive? &&
+        evidence["untrusted_public_ip_count"].to_i.zero? && evidence["browser_continuity_count"].to_i.zero?
+
       exact_count = evidence["shared_exact_ip_count"].to_i
       network_count = evidence["shared_network_count"].to_i
 
