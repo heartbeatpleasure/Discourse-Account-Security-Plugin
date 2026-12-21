@@ -5,7 +5,7 @@ module ::AccountSecurity
     module_function
 
     CONFIDENCE_RANK = { "weak" => 0, "moderate" => 1, "strong" => 2, "very_strong" => 3 }.freeze
-    REALTIME_SOURCES = %w[registration login staff_login browser_continuity].freeze
+    REALTIME_SOURCES = %w[registration login staff_login browser_continuity session_observation].freeze
 
     def notify_if_needed!(correlation, source:)
       return false unless SiteSetting.account_security_staff_notifications_enabled
@@ -16,14 +16,15 @@ module ::AccountSecurity
       return false unless confidence_rank(correlation.confidence) >= confidence_rank("strong")
       return false unless notification_due?(correlation)
 
-      groups = IncidentNotifier.notification_group_names
-      return false if groups.empty?
-
       DistributedMutex.synchronize("account-security-notify-correlation-#{correlation.id}", validity: 30) do
         correlation.reload
+        return false unless SiteSetting.account_security_correlation_notifications_enabled
         return false unless correlation.status.in?(%w[open monitor])
         return false unless confidence_rank(correlation.confidence) >= confidence_rank("strong")
         return false unless notification_due?(correlation)
+
+        groups = IncidentNotifier.notification_group_names
+        return false if groups.empty?
 
         create_private_message!(correlation, groups)
         evidence = correlation.evidence.is_a?(Hash) ? correlation.evidence : {}

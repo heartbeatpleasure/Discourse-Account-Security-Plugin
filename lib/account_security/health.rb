@@ -14,7 +14,8 @@ module ::AccountSecurity
       blacklist_max_age = Feeds::AbuseIpDbBlacklist.health_max_age
       circuit = CircuitBreaker.state
       correlation = correlation_health
-      status, reason = overall_state(usage, tor, blacklist, circuit, correlation)
+      targets = IncidentNotifier.notification_targets
+      status, reason = overall_state(usage, tor, blacklist, circuit, correlation, targets: targets)
       {
         generated_at: Time.zone.now.iso8601,
         overall: status,
@@ -30,7 +31,8 @@ module ::AccountSecurity
           correlation_auto_scan_frequency: SiteSetting.account_security_correlation_auto_scan_frequency,
           staff_notifications_enabled: SiteSetting.account_security_staff_notifications_enabled,
           correlation_notifications_enabled: SiteSetting.account_security_correlation_notifications_enabled,
-          notification_groups_configured: IncidentNotifier.notification_group_names.any?,
+          notification_groups_configured: targets[:names].any?,
+          notification_group_issue: SiteSetting.account_security_staff_notifications_enabled ? targets[:reason] : nil,
           user_notes_enabled: SiteSetting.account_security_user_notes_enabled,
           temporary_ip_blocks_enabled: SiteSetting.account_security_temporary_ip_blocks_enabled,
           provider_host: "api.abuseipdb.com",
@@ -120,8 +122,12 @@ module ::AccountSecurity
       overall_state(usage, tor, blacklist, circuit, correlation).first
     end
 
-    def overall_state(usage, tor, blacklist, circuit, correlation = correlation_health)
+    def overall_state(usage, tor, blacklist, circuit, correlation = correlation_health, targets: nil)
       return ["disabled", "plugin_disabled"] unless SiteSetting.account_security_enabled
+      if SiteSetting.account_security_staff_notifications_enabled
+        issue = (targets || IncidentNotifier.notification_targets)[:reason]
+        return ["degraded", issue] if issue && !SiteSetting.account_security_ip_reputation_enabled
+      end
       correlation_reason = correlation[:reason].to_s.presence if correlation.is_a?(Hash)
       unless SiteSetting.account_security_ip_reputation_enabled
         return ["degraded", correlation_reason] if correlation_reason
@@ -141,9 +147,7 @@ module ::AccountSecurity
       if SiteSetting.account_security_blacklist_sync_enabled && stale_feed?(blacklist, blacklist_max_age)
         return ["degraded", feed_reason("abuseipdb_blacklist", blacklist, blacklist_max_age)]
       end
-      if SiteSetting.account_security_staff_notifications_enabled && IncidentNotifier.notification_group_names.empty?
-        return ["degraded", "notification_groups_missing"]
-      end
+      return ["degraded", issue] if issue
       return ["degraded", correlation_reason] if correlation_reason
 
       ["healthy", nil]

@@ -30,7 +30,7 @@ nl:
     account_security_temporary_ip_blocks_enabled: "Sta beheerders toe om vanuit geschikte High/Critical-events expliciete tijdelijke Discourse IP-blokkades aan te maken. Standaard UIT. Account Security neemt nooit een bestaande screeningregel over."
     account_security_staff_notifications_enabled: "Stuur per kwalificerend incident één privébericht vanuit het systeemaccount naar de ingestelde staffgroepen. Standaard UIT."
     account_security_correlation_notifications_enabled: "Stuur gededupliceerde staff-privéberichten bij nieuwe realtime Sterke/Zeer sterke accountcorrelatiebevindingen. Standaard UIT. Volledige handmatige/geplande historische scans veroorzaken nooit een notificatiestroom."
-    account_security_notification_groups: "Groepen die Account Security-incidentberichten ontvangen wanneer staffnotificaties zijn ingeschakeld."
+    account_security_notification_groups: "Kies beheerders, moderators, staff of besloten groepen met uitsluitend beheerders of moderators. Bij een lege of onveilige groep worden alle incident- en correlatiemeldingen geblokkeerd."
     account_security_notification_include_ip: "Neem het exacte IP-adres op in incidentberichten. Standaard UIT; de eventdetailpagina blijft de aangewezen plaats om het IP te bekijken."
     account_security_daily_check_budget: "Lokale veiligheidslimiet voor AbuseIPDB CHECK-verzoeken per UTC-dag."
     account_security_registration_reserve: "Gereserveerde checks voor nieuwe registraties."

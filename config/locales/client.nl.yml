@@ -743,6 +743,7 @@ nl:
             blacklist_error: "De AbuseIPDB-blacklist meldt een fout."
             blacklist_stale: "De AbuseIPDB-blacklist is ouder dan het toegestane freshness-venster."
             notification_groups_missing: "Staffnotificaties staan aan, maar er is geen ontvangende groep ingesteld."
+            notification_groups_unsafe: "Verzending geblokkeerd. Controleer of alle groepen bestaan, leden hebben, gesloten zijn voor vrije inschrijving en uitsluitend beheerders of moderators bevatten. Controleer ook de logs als dit klopt."
             correlation_scan_failed: "De laatste accountcorrelatiescan is mislukt. Controleer de scandiagnostiek en start indien passend een nieuwe scan."
             correlation_scan_stale: "Een correlatiescan stopte met updates en is als stale hersteld. Start een nieuwe scan om actuele resultaten op te bouwen."
             correlation_schedule_overdue: "De automatische correlatiescan is langer dan de toegestane scheduler-marge te laat."

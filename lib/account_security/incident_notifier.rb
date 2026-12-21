@@ -17,9 +17,6 @@ module ::AccountSecurity
       kind = notification_kind(event)
       return false unless kind
 
-      groups = notification_group_names
-      return false if groups.empty?
-
       mutex = "account-security-notify-event-#{event.id}"
       DistributedMutex.synchronize(mutex, validity: 30) do
         event.reload
@@ -29,6 +26,9 @@ module ::AccountSecurity
 
         kind = notification_kind(event)
         return false unless kind
+
+        groups = notification_group_names
+        return false if groups.empty?
 
         create_private_message!(event, kind, groups)
         now = Time.zone.now
@@ -91,21 +91,39 @@ module ::AccountSecurity
     end
 
     def notification_group_names
-      ids = notification_group_ids
-      return [] if ids.empty?
-
-      Group.where(id: ids).order(:id).pluck(:name).compact
+      return [] unless SiteSetting.account_security_staff_notifications_enabled
+      notification_targets.fetch(:names)
     end
 
-    def notification_group_ids
-      if SiteSetting.respond_to?(:account_security_notification_groups_map)
-        return Array(SiteSetting.account_security_notification_groups_map).map(&:to_i).select(&:positive?).uniq
-      end
+    # Validate the entire selection on each delivery. Group membership and roles
+    # can change independently of the plugin setting. Never deliver a partial set.
+    def notification_targets
+      raw = SiteSetting.account_security_notification_groups.to_s
+      return { names: [], reason: "notification_groups_missing" } if raw.blank?
 
-      SiteSetting.account_security_notification_groups.to_s.split(/[|,]/).filter_map do |value|
-        id = Integer(value, exception: false)
-        id if id&.positive?
-      end.uniq
+      blocked = { names: [], reason: "notification_groups_unsafe" }
+      ids = raw.split(/[|,]/, -1).map { |part| Integer(part.strip, 10, exception: false) }.uniq
+      return blocked unless ids.all? { |id| id && id.positive? }
+
+      ActiveRecord::Base.uncached do
+        groups = Group.where(id: ids).order(:id).to_a
+        return blocked unless groups.length == ids.length
+        staff_groups = Group::AUTO_GROUPS.values_at(:admins, :moderators, :staff)
+        return blocked if groups.any? do |group|
+          group.public_admission || (group.automatic && !staff_groups.include?(group.id))
+        end
+
+        members = GroupUser.where(group_id: ids)
+        staff = User.where(admin: true).or(User.where(moderator: true))
+        return blocked if members.where.not(user_id: staff.select(:id)).exists?
+        populated = members.where("user_id > 0").distinct.pluck(:group_id)
+        return blocked unless (ids - populated).empty?
+
+        { names: groups.map(&:name), reason: nil }
+      end
+    rescue StandardError => e
+      Rails.logger.warn("[account_security] notification recipient check failed class=#{e.class}")
+      { names: [], reason: "notification_groups_unsafe" }
     end
 
     def create_private_message!(event, kind, group_names)

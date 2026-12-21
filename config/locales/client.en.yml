@@ -743,6 +743,7 @@ en:
             blacklist_error: "The AbuseIPDB blacklist reported an error."
             blacklist_stale: "The AbuseIPDB blacklist is older than the allowed freshness window."
             notification_groups_missing: "Staff notifications are enabled, but no recipient group is configured."
+            notification_groups_unsafe: "Delivery blocked. Check that every group exists, has members, prevents self-enrollment and contains only admins or moderators. Check the logs if these conditions are met."
             correlation_scan_failed: "The latest account-correlation scan failed. Review its scan diagnostics and retry when appropriate."
             correlation_scan_stale: "A correlation scan stopped updating and was recovered as stale. Start a new scan to rebuild current results."
             correlation_schedule_overdue: "The automatic correlation scan is overdue beyond the scheduler grace period."

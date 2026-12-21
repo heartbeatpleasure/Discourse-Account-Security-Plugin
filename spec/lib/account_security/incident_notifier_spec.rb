@@ -5,8 +5,10 @@ require "rails_helper"
 RSpec.describe AccountSecurity::IncidentNotifier do
   fab!(:user)
   fab!(:group)
+  fab!(:admin)
 
   before do
+    group.add(admin)
     SiteSetting.account_security_staff_notifications_enabled = true
     SiteSetting.account_security_notification_groups = group.id.to_s
     SiteSetting.account_security_notification_include_ip = false
@@ -82,4 +84,29 @@ RSpec.describe AccountSecurity::IncidentNotifier do
     expect(captured[:raw]).to include("\\<script\\>")
   end
 
+
+  it "blocks the full selection if a second group contains a non-staff member" do
+    other = Fabricate(:group)
+    other.add(user)
+    SiteSetting.account_security_notification_groups = [group.id, other.id].join("|")
+    event = critical_registration
+    expect(described_class.notify_if_needed!(event)).to eq(false)
+    expect(event.reload.notified_at).to be_nil
+    expect(PostCreator).not_to have_received(:create!)
+  end
+
+  it "checks current staff roles and public admission on every delivery" do
+    expect(described_class.notification_group_names).to eq([group.name])
+    group.update_columns(public_admission: true)
+    expect(described_class.notification_group_names).to eq([])
+    group.update_columns(public_admission: false)
+    admin.update_columns(admin: false, moderator: false)
+    expect(described_class.notification_group_names).to eq([])
+  end
+
+  it "blocks delivery when verification fails" do
+    allow(Group).to receive(:where).and_raise(ActiveRecord::StatementInvalid)
+    expect(described_class.notification_targets[:reason]).to eq("notification_groups_unsafe")
+    expect(described_class.notification_group_names).to eq([])
+  end
 end

@@ -30,7 +30,7 @@ en:
     account_security_temporary_ip_blocks_enabled: "Allow administrators to create explicit, time-limited Discourse IP blocks from eligible High/Critical events. OFF by default. Account Security never takes ownership of an existing screening rule."
     account_security_staff_notifications_enabled: "Send one incident-based private message from the system account to the configured staff groups for qualifying escalations. OFF by default."
     account_security_correlation_notifications_enabled: "Send deduplicated staff private messages for new real-time Strong/Very strong account-correlation findings. OFF by default. Full/manual/scheduled historical scans never generate notification floods."
-    account_security_notification_groups: "Groups that receive Account Security incident private messages when staff notifications are enabled."
+    account_security_notification_groups: "Choose admins, moderators, staff or closed groups containing only admins or moderators. An empty or unsafe group blocks all incident and correlation notifications."
     account_security_notification_include_ip: "Include the exact IP address in incident private messages. OFF by default; the event detail page remains the authoritative place to view the IP."
     account_security_daily_check_budget: "Local safety budget for AbuseIPDB CHECK requests per UTC day. Provider rate-limit headers remain authoritative."
     account_security_registration_reserve: "Checks protected for new registrations before normal-user login enrichment may consume them."

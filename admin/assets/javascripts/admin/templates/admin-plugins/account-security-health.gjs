@@ -166,6 +166,9 @@ export default RouteTemplate(
           <div class="as-page__metric"><div class="as-page__label">{{i18n "admin.account_security.health.circuit"}}</div><div class="as-page__value">{{@controller.data.circuit_breaker.state}}</div></div>
         </section>
 
+        {{#if @controller.notificationWarning}}
+          <div class="as-page__warning" role="alert">{{@controller.notificationWarning}}</div>
+        {{/if}}
         {{#if @controller.overallReasonText}}
           <div class="as-page__warning" role="alert"><strong>{{i18n "admin.account_security.health.reason"}}:</strong> {{@controller.overallReasonText}}</div>
         {{/if}}

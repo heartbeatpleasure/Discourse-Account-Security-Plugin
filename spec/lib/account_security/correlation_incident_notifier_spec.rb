@@ -6,8 +6,10 @@ RSpec.describe AccountSecurity::CorrelationIncidentNotifier do
   fab!(:user_a) { Fabricate(:user) }
   fab!(:user_b) { Fabricate(:user) }
   fab!(:group)
+  fab!(:admin)
 
   before do
+    group.add(admin)
     SiteSetting.account_security_staff_notifications_enabled = true
     SiteSetting.account_security_correlation_notifications_enabled = true
     SiteSetting.account_security_notification_groups = group.id.to_s
@@ -78,5 +80,25 @@ RSpec.describe AccountSecurity::CorrelationIncidentNotifier do
 
     expect(described_class.notify_if_needed!(item, source: "login")).to eq(false)
     expect(PostCreator).not_to have_received(:create!)
+  end
+
+  it "deduplicates session findings across sources and still allows escalation" do
+    item = correlation
+    expect(described_class.notify_if_needed!(item, source: "session_observation")).to eq(true)
+    expect(described_class.notify_if_needed!(item, source: "login")).to eq(false)
+    expect(described_class.notify_if_needed!(item, source: "session_observation")).to eq(false)
+    item.update!(confidence: "very_strong", score: 70)
+    expect(described_class.notify_if_needed!(item, source: "session_observation")).to eq(true)
+    expect(PostCreator).to have_received(:create!).twice
+  end
+
+  it "checks membership again before an escalation" do
+    item = correlation
+    expect(described_class.notify_if_needed!(item, source: "login")).to eq(true)
+    group.add(user_a)
+    item.update!(confidence: "very_strong", score: 70)
+    expect(described_class.notify_if_needed!(item, source: "session_observation")).to eq(false)
+    expect(item.reload.notified_score).to eq(60)
+    expect(PostCreator).to have_received(:create!).once
   end
 end

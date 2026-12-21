@@ -80,4 +80,14 @@ RSpec.describe AccountSecurity::Health, "account-correlation operations" do
     expect(payload[:overall_reason]).to eq("correlation_scan_failed")
     expect(payload.dig(:correlation, :scan, :state)).to eq("failed")
   end
+
+  it "shows unsafe groups in local-only mode and clears the warning after repair" do
+    group = Fabricate(:group)
+    SiteSetting.account_security_ip_reputation_enabled = false
+    SiteSetting.account_security_staff_notifications_enabled = true
+    SiteSetting.account_security_notification_groups = group.id.to_s
+    expect(described_class.overall_state(nil, nil, nil, {})).to eq(["degraded", "notification_groups_unsafe"])
+    group.add(Fabricate(:moderator))
+    expect(described_class.overall_state(nil, nil, nil, {})).to eq(["local_only", "ip_reputation_disabled"])
+  end
 end

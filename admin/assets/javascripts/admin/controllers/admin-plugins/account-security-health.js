@@ -20,6 +20,7 @@ const REASON_KEYS = {
   abuseipdb_blacklist_error: "blacklist_error",
   abuseipdb_blacklist_stale: "blacklist_stale",
   notification_groups_missing: "notification_groups_missing",
+  notification_groups_unsafe: "notification_groups_unsafe",
   correlation_scan_failed: "correlation_scan_failed",
   correlation_scan_stale: "correlation_scan_stale",
   correlation_schedule_overdue: "correlation_schedule_overdue",
@@ -111,6 +112,15 @@ export default class AdminPluginsAccountSecurityHealthController extends Control
       return null;
     }
     const key = REASON_KEYS[reason] || "generic";
+    return i18n(`admin.account_security.health.reasons.${key}`);
+  }
+
+  get notificationWarning() {
+    const issue = this.data?.configuration?.notification_group_issue;
+    if (!issue || issue === this.data?.overall_reason) {
+      return null;
+    }
+    const key = REASON_KEYS[issue] || "generic";
     return i18n(`admin.account_security.health.reasons.${key}`);
   }
 

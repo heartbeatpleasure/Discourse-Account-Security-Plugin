@@ -41,6 +41,7 @@ class ProblemCheck::AccountSecurityOperationalHealth < ProblemCheck
       "abuseipdb_blacklist_error" => "AbuseIPDB blacklist reported an error",
       "abuseipdb_blacklist_stale" => "AbuseIPDB blacklist is stale",
       "notification_groups_missing" => "Staff notifications are enabled without a recipient group",
+      "notification_groups_unsafe" => "Staff notifications blocked because recipient groups could not be verified as staff-only",
       "correlation_scan_failed" => "The latest account-correlation scan failed",
       "correlation_scan_stale" => "A correlation scan became stale and requires a fresh scan",
       "correlation_schedule_overdue" => "The automatic account-correlation scan is overdue",
