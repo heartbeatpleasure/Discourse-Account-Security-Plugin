@@ -360,12 +360,29 @@ export default RouteTemplate(
         border-top: 1px solid var(--as-border);
       }
       .as-correlation__group-meta {
-        display: flex;
-        flex-wrap: wrap;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, max(21rem, 50% - .5rem)), 1fr));
+        align-items: start;
+        overflow-wrap: anywhere;
         gap: .5rem 1rem;
         margin-top: .8rem;
         color: var(--as-muted);
         font-size: var(--font-down-1);
+      }
+      .as-correlation__group-meta > .as-net-action,
+      .as-correlation__group-meta > .as-correlation__badge,
+      .as-correlation__group-meta > p {
+        grid-column: 1 / -1;
+        margin-block: 0;
+      }
+      .as-correlation__group-meta > .as-correlation__badge {
+        justify-self: start;
+      }
+      .as-correlation__group-meta .as-net-action :is(label, select, input, button) {
+        min-width: 0;
+        max-width: 100%;
+        box-sizing: border-box;
+        white-space: normal;
       }
       .as-correlation__group-accounts {
         display: grid;
