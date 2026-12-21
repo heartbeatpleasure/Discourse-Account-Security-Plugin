@@ -108,6 +108,9 @@ module ::AccountSecurity
         paired_observations: 0,
         max_span_days: 0,
         account_switch_count: 0,
+        account_switch_rapid_count: 0,
+        account_switch_rapid_days: 0,
+        account_switch_rapid_gap: nil,
         account_switch_closest_gap_seconds: nil,
         account_switch_within_1h_count: 0,
         account_switch_within_6h_count: 0,
@@ -203,18 +206,40 @@ module ::AccountSecurity
     def switch_summary_from_rows(rows, user_a_id, user_b_id)
       pair_ids = [user_a_id.to_i, user_b_id.to_i].sort
       gaps = []
+      best = [0, 0, 0]
 
       Array(rows).group_by { |row| row[0].to_s }.each_value do |token_rows|
         # Rows are ordered by token, observation time and id by both callers.
         # Keep intervening accounts. Only neighbouring observations can be a switch.
+        rapid = []
+        exclusive = token_rows.all? { |row| pair_ids.include?(row[1].to_i) && row[2] }
         token_rows.each_cons(2) do |left, right|
           next if left[2].nil? || right[2].nil?
           next unless [left[1].to_i, right[1].to_i].sort == pair_ids
-          gaps << (right[2] - left[2]).abs.to_i
+          delta = right[2] - left[2]
+          gaps << delta.abs.to_i
+          if exclusive && delta >= 1 && delta <= 5.minutes.to_i
+            rapid << [right[1].to_i, right[2].to_i, delta.ceil]
+          end
         end
+
+        # Require both directions on one profile. Midnight alone cannot add a day.
+        next unless rapid.map(&:first).uniq.length == 2
+        days = 0
+        anchor = nil
+        rapid.each do |_, timestamp, _gap|
+          next if anchor && timestamp - anchor < 1.day.to_i
+          anchor = timestamp
+          days += 1
+        end
+        # Select one profile, preferring sustained use and then shorter gaps.
+        best = [best, [days, rapid.length, -rapid.map(&:last).min]].max
       end
 
       {
+        account_switch_rapid_count: best[1],
+        account_switch_rapid_days: best[0],
+        account_switch_rapid_gap: -best[2],
         account_switch_count: gaps.length,
         account_switch_closest_gap_seconds: gaps.min,
         account_switch_within_1h_count: gaps.count { |gap| gap <= 1.hour.to_i },
@@ -227,6 +252,9 @@ module ::AccountSecurity
     def empty_switch_summary
       {
         account_switch_count: 0,
+        account_switch_rapid_count: 0,
+        account_switch_rapid_days: 0,
+        account_switch_rapid_gap: nil,
         account_switch_closest_gap_seconds: nil,
         account_switch_within_1h_count: 0,
         account_switch_within_6h_count: 0,

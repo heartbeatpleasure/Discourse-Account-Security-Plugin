@@ -64,6 +64,12 @@ module ::AccountSecurity
               supported = @signatures_by_user.fetch(id, []).any? do |_network, signature|
                 @client_signature_users.fetch(signature, []).include?(other)
               end
+              # Authentication logs can support a client match even when
+              # there is no public session signature in the discovery index.
+              if !supported && members.size == 2 && @browser_switch_history_complete
+                rows = @browser_switch_rows_by_token.fetch(key, [])
+                supported = BrowserContinuityRecorder.switch_summary_from_rows(rows, id, other)[:account_switch_rapid_count] >= 2
+              end
               next unless supported
             end
             peers << other
@@ -148,6 +154,9 @@ module ::AccountSecurity
         "browser_continuity_paired_observations" => browser_summary[:paired_observations],
         "browser_continuity_span_days" => browser_summary[:max_span_days],
         "browser_account_switch_count" => browser_switch_summary[:account_switch_count].to_i,
+        "browser_account_switch_rapid_count" => browser_switch_summary[:account_switch_rapid_count].to_i,
+        "browser_account_switch_rapid_days" => browser_switch_summary[:account_switch_rapid_days].to_i,
+        "browser_account_switch_rapid_gap" => browser_switch_summary[:account_switch_rapid_gap].to_i,
         "browser_account_switch_closest_gap_seconds" => browser_switch_summary[:account_switch_closest_gap_seconds],
         "browser_account_switch_within_1h_count" => browser_switch_summary[:account_switch_within_1h_count].to_i,
         "browser_account_switch_within_6h_count" => browser_switch_summary[:account_switch_within_6h_count].to_i,

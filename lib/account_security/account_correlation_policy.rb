@@ -5,13 +5,13 @@ module ::AccountSecurity
     module_function
 
     SCORING_VERSION = 3
-    SCORING_REVISION = 4
+    SCORING_REVISION = 5
 
     GROUP_CAPS = {
       exact_public_ip: 45,
       temporal_proximity: 12,
       public_ip_transition: 25,
-      browser_continuity: 36,
+      browser_continuity: 45,
       client_signature: 10,
       independent_ipv6_network: 6,
       registration_timing: 5,
@@ -37,10 +37,14 @@ module ::AccountSecurity
       exact_ip = exact_public_ip_score(data, scoring_profile)
       temporal = temporal_proximity_score(data, scoring_profile)
       transition = public_ip_transition_score(data, scoring_profile)
-      browser = browser_continuity_score(data, scoring_profile)
       client = client_signature_score(data, scoring_profile)
       ipv6 = independent_ipv6_network_score(data)
       registration = registration_timing_score(data)
+      browser = browser_continuity_score(data, scoring_profile)
+      # A browser profile by itself can also be a shared computer.
+      if [exact_ip, temporal, transition, client, ipv6, registration].all? { |signal| signal[:points].zero? }
+        browser[:points] = [browser[:points], 44].min
+      end
 
       add_breakdown!(breakdown, "v3_exact_public_ip", exact_ip[:points], exact_ip[:count]) if exact_ip[:points].positive?
       add_breakdown!(breakdown, "v3_temporal_proximity", temporal[:points], temporal[:count]) if temporal[:points].positive?
@@ -246,11 +250,24 @@ module ::AccountSecurity
 
       switch_gap = nonnegative_integer_or_nil(data["browser_account_switch_closest_gap_seconds"])
       base += browser_switch_bonus(switch_gap, profile) if switch_gap
-      if nonnegative_integer(data["browser_account_switch_count"]) >= 3
-        base += profile["browser_repeated_switch_bonus"].to_f
+      repeated = profile["browser_repeated_switch_bonus"].to_f
+      switches = nonnegative_integer(data["browser_account_switch_count"])
+      rapid = nonnegative_integer(data["browser_account_switch_rapid_count"])
+      days = nonnegative_integer(data["browser_account_switch_rapid_days"])
+      gap = nonnegative_integer(data["browser_account_switch_rapid_gap"])
+      cap = 36
+      if users == 2 && data["browser_account_switch_history_complete"] == true &&
+          rapid.between?(2, switches) && days.between?(1, rapid) && gap.between?(1, 5.minutes.to_i)
+        # Rapid switches replace the ordinary repetition bonus.
+        base += repeated * (1 + [3, 5, 10].count { |limit| rapid >= limit } * 0.5)
+        base += profile["browser_rapid_bonus"].to_f * (gap <= 60 ? 1 : 0.75)
+        tiers = [2, 4, 8].count { |limit| days >= limit }
+        base += profile["browser_switch_days_bonus"].to_f * tiers / 3.0
+        cap = days >= 2 ? 45 : 40
+      elsif switches >= 3
+        base += repeated
       end
-
-      points = [(base * rarity).round, profile["browser_cap"].to_i].min
+      points = [(base * rarity).round, profile["browser_cap"].to_i, cap].min
       score_result(points, count, rarity: rarity, switch_gap: switch_gap)
     end
 

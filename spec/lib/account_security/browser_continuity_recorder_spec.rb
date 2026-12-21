@@ -118,4 +118,22 @@ RSpec.describe AccountSecurity::BrowserContinuityRecorder do
     end
     expect(AccountSecurity::BrowserContinuity.find_by!(user_id: user_a.id).observation_count).to eq(1)
   end
+
+  it "keeps rapid switches on one exclusive profile and measures elapsed days" do
+    t = Time.utc(2026, 12, 20, 23, 58)
+    rows = [["a", 1, t], ["a", 2, t + 60], ["a", 1, t + 360]]
+    summary = described_class.switch_summary_from_rows(rows, 1, 2)
+    expect(summary[:account_switch_rapid_count]).to eq(2)
+    expect(summary[:account_switch_rapid_days]).to eq(1)
+    expect(summary[:account_switch_rapid_gap]).to eq(60)
+    rows += [["a", 1, t + 1.day], ["a", 2, t + 1.day + 60]]
+    expect(described_class.switch_summary_from_rows(rows, 1, 2)[:account_switch_rapid_days]).to eq(2)
+    rows << ["a", 3, t + 2.days]
+    expect(described_class.switch_summary_from_rows(rows, 1, 2)[:account_switch_rapid_count]).to eq(0)
+  end
+
+  it "does not combine opposite switches on separate profiles or simultaneous observations" do
+    rows = [["a", 1, 0], ["a", 2, 60], ["b", 2, 0], ["b", 1, 60], ["b", 2, 60]]
+    expect(described_class.switch_summary_from_rows(rows, 1, 2)[:account_switch_rapid_count]).to eq(0)
+  end
 end

@@ -436,4 +436,35 @@ RSpec.describe AccountSecurity::AccountCorrelationPolicy do
     expect(described_class.score(data)).to eq(11)
     expect(described_class.store_candidate?(11, data)).to eq(true)
   end
+
+  it "requires a second scoring signal for Strong and complete two-user history for extra points" do
+    data = {
+      "browser_continuity_count" => 1, "max_browser_continuity_users" => 2,
+      "repeated_browser_continuity_count" => 1, "browser_continuity_paired_observations" => 3,
+      "browser_account_switch_count" => 8, "browser_account_switch_closest_gap_seconds" => 31,
+      "browser_account_switch_history_complete" => true, "browser_account_switch_rapid_count" => 8,
+      "browser_account_switch_rapid_gap" => 31, "browser_account_switch_rapid_days" => 1,
+    }
+    expect(described_class.score(data)).to eq(40)
+    expect(described_class.score(data.merge("browser_account_switch_history_complete" => false))).to eq(36)
+    expect(described_class.score(data.merge("max_browser_continuity_users" => 3))).to be < 36
+    data["browser_account_switch_rapid_days"] = 2
+    expect(described_class.score(data)).to eq(44)
+    expect(described_class.store_candidate?(44, data)).to eq(false)
+    data.merge!("client_signature_group_count" => 1, "max_client_signature_group_users" => 2,
+                "client_signature_population_complete" => true)
+    expect(described_class.score(data)).to eq(50)
+    data["browser_continuity_paired_observations"] = 4
+    expect(described_class.score(data)).to eq(51)
+    expect(described_class.store_candidate?(51, data)).to eq(true)
+  end
+
+  it "distinguishes one and two rare authenticated public addresses with a shared profile" do
+    browser = { "browser_continuity_count" => 1, "max_browser_continuity_users" => 2 }
+    one = public_ip(ip: "8.8.8.8")
+    two = public_ip(ip: "1.1.1.1")
+    expect(described_class.score(exact_ip_evidence(one).merge(browser))).to eq(51)
+    expect(described_class.score(exact_ip_evidence(one, two).merge(browser))).to eq(70)
+    expect(described_class.confidence(70)).to eq("very_strong")
+  end
 end

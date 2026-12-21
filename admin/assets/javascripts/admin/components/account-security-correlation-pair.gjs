@@ -343,9 +343,17 @@ export default class AccountSecurityCorrelationPair extends Component {
             <div class="as-correlation__compact-item"><div class="as-correlation__label">{{i18n "admin.account_security.correlations.auth_patterns_repeated_grouped_client_signatures"}}</div><div class="as-correlation__value">{{@item.evidence.repeated_client_signature_group_count}}</div></div>
             <div class="as-correlation__compact-item"><div class="as-correlation__label">{{i18n "admin.account_security.correlations.auth_patterns_repeated_browser"}}</div><div class="as-correlation__value">{{@item.evidence.repeated_browser_continuity_count}}</div></div>
             <div class="as-correlation__compact-item"><div class="as-correlation__label">{{i18n "admin.account_security.correlations.browser_switch_count"}}</div><div class="as-correlation__value">{{@item.evidence.browser_account_switch_count}}</div></div>
+            {{#if @item.evidence.browser_account_switch_rapid_count}}
+              <div class="as-correlation__compact-item"><div class="as-correlation__label">{{i18n "admin.account_security.correlations.browser_switch_rapid_count"}}</div><div class="as-correlation__value">{{@item.evidence.browser_account_switch_rapid_count}}</div></div>
+              <div class="as-correlation__compact-item"><div class="as-correlation__label">{{i18n "admin.account_security.correlations.browser_switch_rapid_days"}}</div><div class="as-correlation__value">{{@item.evidence.browser_account_switch_rapid_days}}</div></div>
+            {{/if}}
             <div class="as-correlation__compact-item"><div class="as-correlation__label">{{i18n "admin.account_security.correlations.browser_switch_closest"}}</div><div class="as-correlation__value">{{@item.browser_account_switch_closest_gap_display}}</div></div>
             <div class="as-correlation__compact-item"><div class="as-correlation__label">{{i18n "admin.account_security.correlations.auth_patterns_repeated_session"}}</div><div class="as-correlation__value">{{@item.evidence.repeated_shared_session_signature_count}}</div></div>
           </div>
+
+          {{#if @item.evidence.browser_continuity_count}}
+            <div class="as-correlation__continuity-note">{{i18n "admin.account_security.correlations.browser_continuity_note"}}</div>
+          {{/if}}
 
           {{#if @item.auth_pattern_history_incomplete}}
             <div class="as-correlation__continuity-note">{{i18n "admin.account_security.correlations.auth_patterns_history_incomplete"}}</div>
