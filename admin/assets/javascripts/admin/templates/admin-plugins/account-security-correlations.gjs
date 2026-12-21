@@ -19,11 +19,68 @@ export default RouteTemplate(
     <style>
       .as-net-action { margin-block: .6rem; }
       .as-net-action summary { cursor: pointer; color: var(--tertiary); font-weight: 600; }
-      .as-net-action form, .as-net-row { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; padding-block: .7rem; }
-      .as-net-row { align-items: center; border-bottom: 1px solid var(--primary-low); overflow-wrap: anywhere; }
-      .as-net-action label { display: grid; gap: .3rem; max-width: 100%; }
-      .as-net-action input, .as-net-action select { max-width: 100%; margin: 0; min-width: 0; }
-      .as-net-action form p { width: 100%; }
+      .as-net-row { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; padding-block: .7rem; border-bottom: 1px solid var(--primary-low); overflow-wrap: anywhere; }
+      .as-net-action input { max-width: 100%; margin: 0; min-width: 0; }
+      .as-correlation .as-net-action:has(> form) {
+        container-type: inline-size;
+        width: 100%;
+        min-width: 0;
+      }
+      .as-correlation .as-net-action > form {
+        --as-control-height: 2.25rem;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        align-items: end;
+        gap: .65rem;
+        padding-block: .7rem;
+        margin: 0;
+      }
+      .as-correlation .as-net-action > form > p {
+        grid-column: 1 / -1;
+        margin: 0;
+      }
+      .as-correlation .as-net-action > form > label {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: .3rem;
+        min-width: 0;
+        margin: 0;
+        padding: 0;
+        line-height: 1.3;
+      }
+      .as-correlation .as-net-action > form :is(select, input[type="text"], button.btn) {
+        box-sizing: border-box;
+        width: 100%;
+        min-width: 0;
+        height: var(--as-control-height);
+        min-height: var(--as-control-height);
+        max-height: var(--as-control-height);
+        margin: 0;
+        padding-block: 0;
+        font-size: inherit;
+        line-height: 1.25;
+        align-self: end;
+      }
+      .as-correlation .as-net-action > form :is(select, input[type="text"]) {
+        padding-inline: .5rem;
+        border: 1px solid var(--primary-low-mid, #aaa);
+        border-radius: var(--d-input-border-radius, .25rem);
+      }
+      .as-correlation .as-net-action > form > button.btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      @container (min-width: 33rem) {
+        .as-correlation .as-net-action > form {
+          grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+        }
+      }
+      @container (min-width: 51rem) {
+        .as-correlation .as-net-action > form {
+          grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr) minmax(0, 1.4fr) max-content;
+        }
+      }
       .as-correlation {
         --as-surface: var(--secondary);
         --as-surface-alt: var(--primary-very-low);
@@ -377,12 +434,6 @@ export default RouteTemplate(
       }
       .as-correlation__group-meta > .as-correlation__badge {
         justify-self: start;
-      }
-      .as-correlation__group-meta .as-net-action :is(label, select, input, button) {
-        min-width: 0;
-        max-width: 100%;
-        box-sizing: border-box;
-        white-space: normal;
       }
       .as-correlation__group-accounts {
         display: grid;
