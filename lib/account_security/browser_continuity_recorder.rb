@@ -19,6 +19,8 @@ module ::AccountSecurity
       return nil if user.blank? || !user.human? || user.staged? || user.id.to_i <= 0
       return nil if AccountSecurity.anonymized_user?(user)
 
+      return nil if IdentityEvidence.impersonating?(user)
+
       digest = ensure_token_hash!(cookies: cookies)
       return nil if digest.blank?
 

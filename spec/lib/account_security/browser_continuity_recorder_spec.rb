@@ -12,6 +12,12 @@ RSpec.describe AccountSecurity::BrowserContinuityRecorder do
     SiteSetting.account_security_browser_continuity_enabled = true
   end
 
+  it "skips an impersonated principal even when called outside the login hook" do
+    allow(user_a).to receive(:is_impersonating).and_return(true)
+    expect(described_class).not_to receive(:ensure_token_hash!)
+    expect(described_class.capture_login!(cookies: nil, user: user_a)).to be_nil
+  end
+
   it "sets a signed host-only Secure HttpOnly continuity cookie and queues only its HMAC" do
     signed_cookies = {}
     cookies = Struct.new(:signed).new(signed_cookies)

@@ -1,5 +1,8 @@
 nl:
   site_settings:
+    account_security_network_intelligence_enabled: "Toon actuele netwerklabels in Account Correlation. Alleen openbare netwerklijsten worden gedownload. Dit onderdeel stuurt geen IP-adressen van leden naar de lijstaanbieders en wijzigt geen scores."
+    account_security_vpn_feed_enabled: "Download de specifieke X4BNet VPN-lijsten voor IPv4 en IPv6 van GitHub voor lokale vergelijking. Een vermelding is alleen een aanwijzing."
+    account_security_relay_feed_enabled: "Download de IP-bereiken van Apple iCloud Private Relay voor lokale vergelijking."
     account_security_enabled: "Account Security inschakelen. De plugin werkt in deze versie observerend en blokkeert accounts nooit automatisch."
     account_security_ip_reputation_enabled: "IP-reputatie-intelligence binnen Account Security inschakelen."
     account_security_abuseipdb_api_key: "AbuseIPDB API v2-sleutel. Wordt uitsluitend server-side als secret opgeslagen."

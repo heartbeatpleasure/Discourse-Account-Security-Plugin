@@ -24,7 +24,7 @@ function safeWrite(key, value) {
 export default apiInitializer("0.11.1", (api) => {
   async function observeIfDue() {
     const user = api.getCurrentUser();
-    if (!user?.id || requestPending) {
+    if (!user?.id || user.is_impersonating || requestPending) {
       return;
     }
 
@@ -42,6 +42,10 @@ export default apiInitializer("0.11.1", (api) => {
     requestPending = true;
     try {
       await ajax("/account-security/session-observation.json", { type: "POST" });
+      const current = api.getCurrentUser();
+      if (current?.id !== user.id || current.is_impersonating) {
+        return;
+      }
       safeWrite(userKey, String(now));
       safeWrite(`${STORAGE_PREFIX}:last-user`, String(user.id));
     } catch {

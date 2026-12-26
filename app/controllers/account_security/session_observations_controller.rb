@@ -10,6 +10,8 @@ module ::AccountSecurity
       # normal Discourse auth cookie and reject API/User-API authentication.
       # A shared-session header can also produce current_user independently of
       # the cookie credential, so it is never accepted as browser-profile evidence.
+      return head :no_content if IdentityEvidence.impersonating?(current_user)
+
       shared_session = request.get_header("HTTP_X_SHARED_SESSION_KEY").present?
       unless CurrentUser.has_auth_cookie?(request.env) && !shared_session && !is_api? && !is_user_api?
         head :no_content

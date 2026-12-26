@@ -174,6 +174,9 @@ export default class AccountSecurityCorrelationPair extends Component {
           </div>
         </div>
         <div class="as-correlation__badges">
+          {{#each @item.privacy_labels as |label|}}
+            <span class="as-correlation__badge">{{label}}</span>
+          {{/each}}
           {{#if @item.context_only}}
             <span class="as-correlation__badge">{{@item.context_only_label}}</span>
           {{else}}
@@ -246,6 +249,9 @@ export default class AccountSecurityCorrelationPair extends Component {
           </div>
         </div>
 
+        {{#if @item.privacy_labels.length}}
+          <p class="as-correlation__view-note">{{i18n "admin.account_security.correlations.intel.explain"}}</p>
+        {{/if}}
         {{#if @item.shared_ip_details.length}}
           <div class="as-correlation__evidence-title">
             <h4>{{i18n "admin.account_security.correlations.exact_ip_evidence"}}</h4>

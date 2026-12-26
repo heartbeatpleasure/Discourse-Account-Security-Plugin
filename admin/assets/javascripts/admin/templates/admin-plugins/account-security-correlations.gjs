@@ -1281,6 +1281,51 @@ export default RouteTemplate(
       </section>
 
       <section class="as-correlation__panel">
+        <details class="as-net-action">
+          <summary>
+            {{i18n "admin.account_security.correlations.intel.sources"}}
+            {{#if @controller.data.feedWarning}}
+              <span class="as-correlation__warning">{{i18n "admin.account_security.correlations.intel.warning"}}</span>
+            {{/if}}
+          </summary>
+          <p class="as-correlation__muted">{{i18n "admin.account_security.correlations.intel.explain"}}</p>
+          {{#each @controller.data.feeds as |feed|}}
+            <div class="as-net-row">
+              <strong>{{feed.name}}</strong>
+              <span class="as-correlation__badge">{{feed.state}}</span>
+              <span>{{i18n "admin.account_security.correlations.intel.entries"}} {{feed.count}}</span>
+              <span>{{i18n "admin.account_security.correlations.intel.last"}} {{feed.lastUpdate}}</span>
+            </div>
+          {{/each}}
+          <p class="as-correlation__muted">{{i18n "admin.account_security.correlations.intel.schedule"}}</p>
+        </details>
+        <details class="as-net-action">
+          <summary>{{i18n "admin.account_security.correlations.intel.audit"}}</summary>
+          <p class="as-correlation__muted">{{i18n "admin.account_security.correlations.intel.audit_help"}}</p>
+          <button type="button" class="btn btn-small" disabled={{@controller.auditBusy}} {{on "click" (fn @controller.loadAudit 0)}}>{{i18n "admin.account_security.correlations.intel.latest"}}</button>
+          {{#if @controller.audit}}
+            {{#each @controller.audit.items as |row|}}
+              <div class="as-net-row">
+                <strong>{{if row.actor row.actor "—"}} → {{if row.target row.target "—"}}</strong>
+                <span>{{row.from}} – {{row.to}}</span>
+                {{#unless row.explicit_stop}}<span class="as-correlation__badge">{{i18n "admin.account_security.correlations.intel.estimated"}}</span>{{/unless}}
+                <span>{{i18n "admin.account_security.correlations.intel.samples"}} {{row.overlaps}}</span>
+                <span>{{i18n "admin.account_security.correlations.intel.same"}} {{row.browser_matches}}</span>
+                {{#if row.target}}
+                  <button type="button" class="btn btn-small" {{on "click" (fn @controller.auditPairs row.target)}}>{{i18n "admin.account_security.correlations.intel.pairs"}}</button>
+                {{/if}}
+              </div>
+            {{else}}
+              <p>{{i18n "admin.account_security.correlations.intel.empty"}}</p>
+            {{/each}}
+            {{#if @controller.audit.next_id}}
+              <button type="button" class="btn btn-small" disabled={{@controller.auditBusy}} {{on "click" (fn @controller.loadAudit @controller.audit.next_id)}}>{{i18n "admin.account_security.correlations.intel.older"}}</button>
+            {{/if}}
+          {{/if}}
+        </details>
+      </section>
+
+      <section class="as-correlation__panel">
         <div class="as-net-row">
           <button type="button" class="btn btn-small" {{on "click" @controller.resetFilters}}>{{i18n "admin.account_security.correlations.reset_work"}}</button>
           <button type="button" class="btn btn-small" {{on "click" (fn @controller.filterWork "reopened")}}>{{i18n "admin.account_security.correlations.reopened"}} ({{@controller.data.reopened_count}})</button>
@@ -1508,6 +1553,15 @@ export default RouteTemplate(
                   <p class="as-correlation__muted">{{i18n "admin.account_security.correlations.shared_ip_groups_description"}}</p>
                 </div>
                 <div class="as-correlation__view-note" style="margin-top: .8rem;">{{i18n "admin.account_security.correlations.shared_ip_score_note"}}</div>
+                <div class="as-net-row">
+                  <label for="as-privacy-filter">{{i18n "admin.account_security.correlations.intel.filter"}}</label>
+                  <select id="as-privacy-filter" {{on "change" @controller.setPrivacyFilter}}>
+                    <option value="" selected={{eq @controller.privacyFilter ""}}>{{i18n "admin.account_security.correlations.intel.all"}}</option>
+                    <option value="vpn" selected={{eq @controller.privacyFilter "vpn"}}>{{i18n "admin.account_security.correlations.intel.vpn"}}</option>
+                    <option value="relay" selected={{eq @controller.privacyFilter "relay"}}>{{i18n "admin.account_security.correlations.intel.relay"}}</option>
+                    <option value="tor" selected={{eq @controller.privacyFilter "tor"}}>{{i18n "admin.account_security.correlations.intel.tor"}}</option>
+                  </select>
+                </div>
                 {{#if @controller.sharedIpsReady}}
                 {{#unless @controller.data.shared_ip_source_complete}}
                   <div class="as-correlation__warning" style="margin-top: .7rem;">{{i18n "admin.account_security.correlations.shared_ip_source_incomplete"}}</div>
@@ -1529,8 +1583,9 @@ export default RouteTemplate(
                             <span class="as-correlation__muted">{{group.coverage_label}} · {{group.pair_count_label}}</span>
                           </div>
                           <div class="as-correlation__badges">
+                            {{#each group.privacy_labels as |label|}}<span class="as-correlation__badge">{{label}}</span>{{/each}}
                             {{#unless group.public}}<span class="as-correlation__badge">{{i18n "admin.account_security.correlations.context_nonpublic"}}</span>{{/unless}}
-                            {{#if group.tor}}<span class="as-correlation__badge">{{i18n "admin.account_security.correlations.context_tor"}}</span>{{/if}}
+                            {{#if group.show_original_tor}}<span class="as-correlation__badge">{{i18n "admin.account_security.correlations.context_tor"}}</span>{{/if}}
                             {{#if group.hosting}}<span class="as-correlation__badge">{{i18n "admin.account_security.correlations.context_hosting"}}</span>{{/if}}
                             {{#if group.mobile}}<span class="as-correlation__badge">{{i18n "admin.account_security.correlations.context_mobile"}}</span>{{/if}}
                             {{#if group.local_blacklist}}<span class="as-correlation__badge">{{i18n "admin.account_security.correlations.context_blacklist"}}</span>{{/if}}

@@ -177,6 +177,24 @@ plugins:
     depends_on:
       - account_security_blacklist_sync_enabled
 
+  account_security_network_intelligence_enabled:
+    default: true
+    client: false
+    depends_on:
+      - account_security_account_correlation_enabled
+
+  account_security_vpn_feed_enabled:
+    default: true
+    client: false
+    depends_on:
+      - account_security_network_intelligence_enabled
+
+  account_security_relay_feed_enabled:
+    default: true
+    client: false
+    depends_on:
+      - account_security_network_intelligence_enabled
+
   account_security_tor_feed_enabled:
     default: true
     client: false

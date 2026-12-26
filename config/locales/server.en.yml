@@ -1,5 +1,8 @@
 en:
   site_settings:
+    account_security_network_intelligence_enabled: "Show current network list matches in Account Correlation. Only public network lists are downloaded. This module does not send member addresses to list providers or change scores."
+    account_security_vpn_feed_enabled: "Download the X4BNet VPN-only IPv4 and IPv6 lists from GitHub for local comparison. A match is indicative only."
+    account_security_relay_feed_enabled: "Download Apple's iCloud Private Relay ranges for local comparison."
     account_security_enabled: "Enable Account Security. The plugin starts in observation mode and never blocks accounts automatically in this version."
     account_security_ip_reputation_enabled: "Enable IP reputation intelligence inside Account Security."
     account_security_abuseipdb_api_key: "AbuseIPDB API v2 key. Stored server-side as a secret and never serialized to the browser."

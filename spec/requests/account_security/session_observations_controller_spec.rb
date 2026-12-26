@@ -12,6 +12,16 @@ RSpec.describe AccountSecurity::SessionObservationsController do
     SiteSetting.account_security_browser_continuity_enabled = true
   end
 
+  it "does not write cookies or queue evidence from a staff impersonation" do
+    sign_in(user)
+    allow_any_instance_of(User).to receive(:is_impersonating).and_return(true)
+    expect(AccountSecurity::BrowserContinuityRecorder).not_to receive(:ensure_token_hash!)
+    expect(AccountSecurity::SessionSignatureRecorder).not_to receive(:signature_for)
+    expect(Jobs).not_to receive(:enqueue).with(:account_security_record_session_observation, anything)
+    post "/account-security/session-observation.json"
+    expect(response.status).to eq(204)
+  end
+
   it "requires an authenticated user" do
     post "/account-security/session-observation.json"
     expect(response.status).not_to eq(204)

@@ -20,6 +20,7 @@ RSpec.describe AccountSecurity::AdminController do
       [:delete, "/admin/plugins/account-security/events/1/notification-suppression.json", {}],
       [:post, "/admin/plugins/account-security/lookup.json", { account_security_ip: "8.8.8.8" }],
       [:get, "/admin/plugins/account-security/correlations.json", {}],
+      [:get, "/admin/plugins/account-security/correlations/impersonation-audit.json", {}],
       [:get, "/admin/plugins/account-security/correlations/groups.json", {}],
       [:get, "/admin/plugins/account-security/correlations/networks.json", {}],
       [:post, "/admin/plugins/account-security/correlations/networks.json", {}],

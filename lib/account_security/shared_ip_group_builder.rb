@@ -11,7 +11,7 @@ module ::AccountSecurity
     MAX_PAIR_PREVIEW = 20
     MAX_FILTER_PAIR_ROWS = AccountCorrelationScanner::MAX_PAIR_CANDIDATES
 
-    def build(page:, per_page:, correlation_scope:, search_user_ids: nil, pair_filters_applied: false)
+    def build(page:, per_page:, correlation_scope:, search_user_ids: nil, pair_filters_applied: false, privacy_filter: nil)
       index = CoreIpEvidence.build_scan_index
       groups = index.shared_ip_groups(min_users: MIN_USERS)
 
@@ -26,18 +26,25 @@ module ::AccountSecurity
         groups.select! { |group| qualifying_ips.include?(group[:ip_address]) }
       end
 
+      if privacy_filter.present?
+        matches = NetworkIntelligence.lookup(groups.map { |group| group[:ip_address] })
+        groups.select! { |group| matches[group[:ip_address]]&.include?(privacy_filter) }
+      end
       total = groups.length
       max_page = [(total.to_f / per_page).ceil, 1].max
       page = page.to_i.clamp(1, max_page)
       selected = groups.slice((page - 1) * per_page, per_page) || []
       selected_ips = selected.map { |group| group[:ip_address] }.to_set
+      matches ||= NetworkIntelligence.lookup(selected_ips.to_a)
       pair_rows, pair_preview_truncated = pair_rows_for(correlation_scope, selected_ips)
 
       {
         page: page,
         per_page: per_page,
         total: total,
-        groups: selected.map { |group| enrich_group(group, pair_rows) },
+        groups: selected.map do |group|
+          enrich_group(group, pair_rows).merge(privacy_matches: matches.fetch(group[:ip_address], []))
+        end,
         source_complete: index.source_complete?,
         diagnostics: index.diagnostics.slice(:auth_log_truncated, :session_observation_truncated),
         filter_truncated: filter_truncated,

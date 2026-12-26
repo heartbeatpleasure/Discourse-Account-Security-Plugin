@@ -2,7 +2,7 @@
 
 # name: Discourse-Account-Security-Plugin
 # about: Adds provider-neutral account security intelligence and abuse-risk monitoring to Discourse.
-# version: 0.31
+# version: 0.33
 # authors: Chris
 
 add_admin_route "admin.account_security.title", "accountSecurity"
@@ -10,7 +10,7 @@ enabled_site_setting :account_security_enabled
 
 module ::AccountSecurity
   PLUGIN_NAME = "Discourse-Account-Security-Plugin"
-  PLUGIN_VERSION = "0.31"
+  PLUGIN_VERSION = "0.33"
   STORE_NAMESPACE = "account_security"
 
   def self.anonymized_user?(user)
@@ -53,6 +53,7 @@ after_initialize do
     app/models/account_security/provider_usage.rb
     app/models/account_security/feed_entry.rb
     app/models/account_security/feed_snapshot.rb
+    app/models/account_security/privacy_range.rb
     app/models/account_security/provider_report.rb
     app/models/account_security/daily_stat.rb
     app/models/account_security/temporary_ip_block.rb
@@ -79,6 +80,10 @@ after_initialize do
     lib/account_security/feeds/abuse_ip_db_blacklist.rb
     lib/account_security/network_familiarity.rb
     lib/account_security/session_signature_recorder.rb
+    lib/account_security/identity_evidence.rb
+    lib/account_security/impersonation_audit.rb
+    lib/account_security/network_intelligence.rb
+    lib/account_security/feeds/privacy_networks.rb
     lib/account_security/browser_continuity_recorder.rb
     lib/account_security/network_context.rb
     lib/account_security/core_ip_evidence.rb
@@ -118,6 +123,7 @@ after_initialize do
     app/jobs/scheduled/account_security_sync_tor_exit_list.rb
     app/jobs/scheduled/account_security_sync_abuseipdb_blacklist.rb
     app/jobs/scheduled/account_security_expire_temporary_ip_blocks.rb
+    app/jobs/scheduled/account_security_sync_privacy_networks.rb
     app/jobs/scheduled/account_security_cleanup.rb
     app/services/problem_check/account_security_operational_health.rb
   ].each { |path| require_relative path }
@@ -163,6 +169,7 @@ after_initialize do
   end
 
   on(:user_logged_in) do |user|
+    next if ::AccountSecurity::IdentityEvidence.impersonating?(user)
     next unless SiteSetting.account_security_enabled
     next if user.blank? || user.staged?
 
@@ -344,6 +351,8 @@ after_initialize do
     delete "/admin/plugins/account-security/events/:id/notification-suppression.json" => "account_security/admin#release_notification_suppression",
            defaults: { format: :json }, constraints: AdminConstraint.new
     post "/admin/plugins/account-security/lookup.json" => "account_security/admin#lookup",
+         defaults: { format: :json }, constraints: AdminConstraint.new
+    get "/admin/plugins/account-security/correlations/impersonation-audit.json" => "account_security/admin#impersonation_audit",
          defaults: { format: :json }, constraints: AdminConstraint.new
     get "/admin/plugins/account-security/correlations.json" => "account_security/admin#correlations",
         defaults: { format: :json }, constraints: AdminConstraint.new

@@ -11,6 +11,10 @@ import { formatAccountSecurityDateTime } from "../../lib/account-security-date";
 
 export default class AdminPluginsAccountSecurityCorrelationsController extends Controller {
   @tracked data;
+  @tracked privacyFilter = "";
+  @tracked audit = null;
+  @tracked auditBusy = false;
+  _auditSerial = 0;
   @tracked isLoading = false;
   @tracked isScanning = false;
   @tracked status = "unresolved";
@@ -43,6 +47,10 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
     this.stopScanPolling();
     this._scanPollingActive = true;
     this.data = undefined;
+    this.privacyFilter = "";
+    this.audit = null;
+    this.auditBusy = false;
+    this._auditSerial++;
     this.isLoading = false;
     this.isScanning = false;
     this.status = "unresolved";
@@ -211,9 +219,65 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
     return i18n(`admin.account_security.correlations.${key}`, { count: value });
   }
 
+  privacyLabels(keys) {
+    return [...new Set(keys || [])]
+      .filter((key) => ["vpn", "relay", "tor"].includes(key))
+      .map((key) => i18n(`admin.account_security.correlations.intel.${key}`));
+  }
+
+  @action
+  setPrivacyFilter(event) {
+    this.privacyFilter = event.target.value;
+    this.sharedIpPage = 1;
+    this.loadCorrelations();
+  }
+
+  @action
+  async loadAudit(beforeId) {
+    if (this.auditBusy) {
+      return;
+    }
+    const serial = ++this._auditSerial;
+    this.auditBusy = true;
+    try {
+      const result = await ajax("/admin/plugins/account-security/correlations/impersonation-audit.json", {
+        data: { before_id: beforeId || undefined },
+      });
+      if (serial === this._auditSerial) {
+        this.audit = {
+          ...result,
+          items: result.items.map((row) => ({
+            ...row,
+            from: formatAccountSecurityDateTime(row.started),
+            to: formatAccountSecurityDateTime(row.finish),
+          })),
+        };
+      }
+    } catch (error) {
+      if (serial === this._auditSerial) {
+        popupAjaxError(error);
+      }
+    } finally {
+      if (serial === this._auditSerial) {
+        this.auditBusy = false;
+      }
+    }
+  }
+
+  @action
+  auditPairs(username) {
+    this.status = "";
+    this.confidence = "";
+    this.search = username;
+    this.activeView = "pairs";
+    this.viewInitialized = true;
+    this.applyFilters();
+  }
+
   decorateIpDetail(detail, userA, userB) {
     const contexts = [];
     const networkContext = this.decorateNetworkContext(detail.network_context);
+    contexts.push(...this.privacyLabels(detail.privacy_matches));
     if (detail.network_kind) {
       contexts.push(i18n(`admin.account_security.correlations.networks.${detail.network_kind}`));
     }
@@ -223,7 +287,7 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
     if (detail.trusted) {
       contexts.push(i18n("admin.account_security.correlations.context_trusted"));
     }
-    if (detail.tor) {
+    if (detail.tor && !detail.privacy_matches?.includes("tor")) {
       contexts.push(i18n("admin.account_security.correlations.context_tor"));
     }
     if (detail.hosting) {
@@ -252,6 +316,7 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
         contexts.join(" · ") ||
         i18n("admin.account_security.correlations.context_standard"),
       contextual:
+        detail.privacy_matches?.length ||
         detail.network_kind ||
         !detail.public ||
         detail.trusted ||
@@ -487,6 +552,9 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
       last_seen_at_display: formatAccountSecurityDateTime(item.last_seen_at),
       first_seen_at_display: formatAccountSecurityDateTime(item.first_seen_at),
       reviewed_at_display: formatAccountSecurityDateTime(item.reviewed_at),
+      privacy_labels: this.privacyLabels(
+        (evidence.shared_ip_details || []).flatMap((detail) => detail.privacy_matches || [])
+      ),
       shared_ip_details: (evidence.shared_ip_details || []).map((detail) =>
         this.decorateIpDetail(detail, userA, userB)
       ),
@@ -667,6 +735,7 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
   }
 
   decorateSharedIpGroup(group) {
+    const labels = this.privacyLabels(group.privacy_matches);
     const networkContext = this.decorateNetworkContext(group.network_context);
     const contexts = [];
     if (!group.public) { contexts.push(i18n("admin.account_security.correlations.context_nonpublic")); }
@@ -676,7 +745,8 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
     if (group.trusted) {
       contexts.push(i18n("admin.account_security.correlations.context_trusted"));
     }
-    if (group.tor) { contexts.push(i18n("admin.account_security.correlations.context_tor")); }
+    contexts.push(...labels);
+    if (group.tor && !group.privacy_matches?.includes("tor")) { contexts.push(i18n("admin.account_security.correlations.context_tor")); }
     if (group.hosting) { contexts.push(i18n("admin.account_security.correlations.context_hosting")); }
     if (group.mobile) { contexts.push(i18n("admin.account_security.correlations.context_mobile")); }
     if (group.local_blacklist) { contexts.push(i18n("admin.account_security.correlations.context_blacklist")); }
@@ -697,6 +767,8 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
 
     return {
       ...group,
+      privacy_labels: labels,
+      show_original_tor: group.tor && !group.privacy_matches?.includes("tor"),
       accounts,
       pairs,
       network_context: networkContext,
@@ -916,6 +988,15 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
     );
     return {
       ...data,
+      feedWarning: (data.intelligence_sources || []).some((feed) =>
+        ["error", "stale"].includes(feed.status)
+      ),
+      feeds: (data.intelligence_sources || []).map((feed) => ({
+        ...feed,
+        name: i18n(`admin.account_security.correlations.intel.source_${feed.key}`),
+        state: i18n(`admin.account_security.correlations.intel.${feed.status}`),
+        lastUpdate: feed.fetched_at ? formatAccountSecurityDateTime(feed.fetched_at) : "—",
+      })),
       scan: this.decorateScan(data.scan),
       schedule: this.decorateSchedule(data.schedule),
       items,
@@ -1195,7 +1276,7 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
         const [pairData, sharedIpData] = await Promise.all([
           pairRequest,
           ajax("/admin/plugins/account-security/correlations/shared-ips.json", {
-            data: { ...filters, page: requestedSharedIpPage },
+            data: { ...filters, page: requestedSharedIpPage, privacy_network: this.privacyFilter },
           }),
         ]);
         data = {
@@ -1344,6 +1425,7 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
 
   @action
   resetFilters() {
+    this.privacyFilter = "";
     this.status = "unresolved";
     this.confidence = "";
     this.search = "";
@@ -1352,6 +1434,7 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
 
   @action
   filterWork(status) {
+    this.privacyFilter = "";
     this.status = status;
     this.confidence = "";
     this.search = "";

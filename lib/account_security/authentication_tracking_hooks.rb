@@ -5,6 +5,7 @@ module ::AccountSecurity
     def log_on_user(user, *args, **kwargs)
       result = super
       safely_track do
+        next if IdentityEvidence.impersonating?(user) || IdentityEvidence.impersonating?(current_user)
         BrowserContinuityRecorder.capture_login!(cookies: cookies, user: user)
       end
       result

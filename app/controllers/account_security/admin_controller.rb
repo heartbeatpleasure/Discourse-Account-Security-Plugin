@@ -257,6 +257,12 @@ module ::AccountSecurity
       render_json_dump(success: true)
     end
 
+    def impersonation_audit
+      rate_limit!("impersonation-audit", 10)
+      raise Discourse::InvalidAccess unless SiteSetting.account_security_account_correlation_enabled
+      render_json_dump(ImpersonationAudit.page(before_id: positive_integer_value(params[:before_id])))
+    end
+
     def correlations
       rate_limit!("correlations-read", 60)
       page = positive_integer_value(params[:page]) || 1
@@ -289,6 +295,13 @@ module ::AccountSecurity
       max_page = [(total.to_f / per_page).ceil, 1].max
       page = [page, max_page].min
       items = scope.offset((page - 1) * per_page).limit(per_page).to_a
+      @intelligence_sources = NetworkIntelligence.sources
+      addresses = items.flat_map do |item|
+        next [] unless item.evidence.is_a?(Hash)
+        Array(item.evidence["shared_ip_details"]).first(AccountCorrelationService::MAX_SHARED_IPS_IN_PAYLOAD)
+          .filter_map { |row| row["ip_address"] if row.is_a?(Hash) }
+      end
+      @privacy_matches = NetworkIntelligence.lookup(addresses, feeds: @intelligence_sources)
       review_history = CorrelationInvestigationService.history_for(items.map(&:id))
       policy_action_state = CorrelationPolicyActions.state_for(items.map(&:id))
       include_group_context = params[:include_group_context].to_s != "false"
@@ -316,6 +329,7 @@ module ::AccountSecurity
         per_page: per_page,
         total: total,
         open_count: AccountCorrelation.where(status: "open").count,
+        intelligence_sources: @intelligence_sources,
         work_count: AccountCorrelation.unresolved.count,
         reopened_count: AccountCorrelation.reopened.count,
         classified_count: AccountCorrelation.network_context.count,
@@ -400,7 +414,12 @@ module ::AccountSecurity
       status, confidence, search = correlation_filter_values
       scope = correlation_scope(status: status, confidence: confidence, search: search, include_users: false)
       search_user_ids = search.present? ? matching_correlation_user_ids(search) : nil
+      privacy_filter = params[:privacy_network].to_s
+      if privacy_filter.present? && !NetworkIntelligence::FILTERS.include?(privacy_filter)
+        raise Discourse::InvalidParameters.new(:privacy_network)
+      end
       result = SharedIpGroupBuilder.build(
+        privacy_filter: privacy_filter,
         page: page,
         per_page: SHARED_IP_GROUPS_PER_PAGE,
         correlation_scope: scope,
@@ -1052,6 +1071,7 @@ module ::AccountSecurity
       context = NetworkContext.for_ip(ip, locale: I18n.locale)
       {
         ip_address: ip,
+        privacy_matches: group[:privacy_matches],
         network_kind: group[:network_kind],
         total_accounts: group[:account_count].to_i,
         accounts_truncated: group[:accounts_truncated] == true,
@@ -1098,6 +1118,10 @@ module ::AccountSecurity
 
     def serialize_correlation(item, review_history: nil, policy_action_state: nil)
       evidence = item.evidence.is_a?(Hash) ? item.evidence : {}
+      @privacy_matches ||= NetworkIntelligence.lookup(
+        Array(evidence["shared_ip_details"]).first(AccountCorrelationService::MAX_SHARED_IPS_IN_PAYLOAD)
+          .filter_map { |row| row["ip_address"] if row.is_a?(Hash) },
+      )
       shared_ip_details = serialize_shared_ip_details(evidence["shared_ip_details"])
       {
         id: item.id,
@@ -1294,6 +1318,7 @@ module ::AccountSecurity
         maxmind = NetworkContext.maxmind_for_ip(ip, locale: I18n.locale)
         {
           ip_address: ip,
+          privacy_matches: @privacy_matches&.fetch(ip, []) || [],
           sources_a: Array(raw["sources_a"]).map(&:to_s) & CoreIpEvidence::SOURCES,
           sources_b: Array(raw["sources_b"]).map(&:to_s) & CoreIpEvidence::SOURCES,
           user_count: raw["user_count"].to_i,
