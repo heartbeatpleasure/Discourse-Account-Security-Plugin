@@ -76,4 +76,17 @@ RSpec.describe AccountSecurity::AbuseReporter do
     }.to raise_error(Discourse::InvalidParameters)
   end
 
+  it "applies the IP cooldown to a recent retry of an older report" do
+    previous = create_event
+    current = create_event
+    AccountSecurity::ProviderReport.create!(
+      risk_event_id: previous.id, ip_address: previous.ip_address, provider: "abuseipdb",
+      category: "brute_force", reported_by_id: admin.id, status: "reported",
+      created_at: 2.days.ago, updated_at: 1.minute.ago, reported_at: 1.minute.ago,
+    )
+    expect(AccountSecurity::Providers::AbuseIpDb).not_to receive(:new)
+    expect {
+      described_class.report_event!(event_id: current.id, actor: admin)
+    }.to raise_error(Discourse::InvalidParameters)
+  end
 end

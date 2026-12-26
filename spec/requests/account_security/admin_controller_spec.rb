@@ -638,4 +638,22 @@ RSpec.describe AccountSecurity::AdminController, "v0.21 functional completion" d
     expect(response.status).to eq(200)
     expect(AccountSecurity::CoreIpEvidence.context_for("8.8.8.8")[:network_kind]).to be_nil
   end
+
+  it "rejects impersonated administration before reading or changing security data" do
+    sign_in(admin)
+    allow(AccountSecurity::IdentityEvidence).to receive(:impersonating?).and_return(true)
+    expect(AccountSecurity::AssessmentService).not_to receive(:call)
+    get "/admin/plugins/account-security/overview.json"
+    expect(response.status).to be_in([403, 404])
+    post "/admin/plugins/account-security/lookup.json", params: { account_security_ip: "8.8.8.8" }
+    expect(response.status).to be_in([403, 404])
+  end
+
+  it "accepts only positive decimal identifiers within the database range" do
+    endpoint = described_class.new
+    expect(endpoint.send(:positive_integer_value, "10")).to eq(10)
+    [0, -1, 1.1, "010", "0x10", "1e2", "9223372036854775808", ["1"]].each do |id|
+      expect(endpoint.send(:positive_integer_value, id)).to be_nil
+    end
+  end
 end

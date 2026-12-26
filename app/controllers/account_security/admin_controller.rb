@@ -6,6 +6,8 @@ module ::AccountSecurity
   class AdminController < ::Admin::AdminController
     requires_plugin ::AccountSecurity::PLUGIN_NAME
     before_action :disable_response_caching
+    before_action :ensure_direct_admin!
+    before_action :validate_admin_parameters!
 
     ADMIN_LIMIT = 30
     CORRELATION_GROUPS_PER_PAGE = 20
@@ -81,6 +83,8 @@ module ::AccountSecurity
     def refresh_event
       rate_limit!("event-refresh", 10)
       event = find_event!
+      raise Discourse::InvalidParameters.new(:event_id) if event.ip_anonymized?
+      original_ip = event.ip_address
       result = AssessmentService.call(
         ip: event.ip_address.to_s,
         user: nil,
@@ -100,12 +104,17 @@ module ::AccountSecurity
           else
             result.intelligence.evidence_strength
           end
-        event.update!(
-          risk_level: result.intelligence.risk_level,
-          severity: EventRecorder.severity_for(result.intelligence.risk_level),
-          evidence_strength: refreshed_evidence,
-          ip_intelligence_id: result.intelligence.id,
-        )
+        event.with_lock do
+          if event.ip_anonymized? || event.ip_address != original_ip
+            raise Discourse::InvalidParameters.new(:event_id)
+          end
+          event.update!(
+            risk_level: result.intelligence.risk_level,
+            severity: EventRecorder.severity_for(result.intelligence.risk_level),
+            evidence_strength: refreshed_evidence,
+            ip_intelligence_id: result.intelligence.id,
+          )
+        end
         IncidentNotifier.notify_if_needed!(event)
       end
 
@@ -164,7 +173,7 @@ module ::AccountSecurity
       rate_limit!("event-temp-block-release", 10)
       event = find_event!
       block = TemporaryIpBlockManager.release_for_event!(event: event, actor: current_user)
-      render_json_dump(success: true, temporary_block: serialize_temporary_block(block.reload))
+      render_json_dump(success: true, temporary_block: serialize_temporary_block(block.reload, redact: event.ip_anonymized?))
     end
 
     def create_notification_suppression
@@ -770,7 +779,7 @@ module ::AccountSecurity
     end
 
     def statistics
-      period = params[:period].to_i
+      period = positive_integer_value(params[:period])
       period = 30 unless [7, 30, 90, 365].include?(period)
       render_json_dump(Statistics.period_payload(period))
     end
@@ -802,6 +811,30 @@ module ::AccountSecurity
     def disable_response_caching
       response.headers["Cache-Control"] = "no-store, private"
       response.headers["Pragma"] = "no-cache"
+    end
+
+    def ensure_direct_admin!
+      raise Discourse::InvalidAccess unless current_user&.admin? && !IdentityEvidence.impersonating?(current_user)
+    end
+
+    # These endpoints accept scalar fields except for the calibration profile.
+    # Validate before coercion, including IDs used in optional actions.
+    def validate_admin_parameters!
+      %i[id user_id pair_id event_id primary_user_id observation_id exclusion_id before_id
+         duration_hours duration_minutes days].each do |key|
+        value = params[key]
+        next if value.nil? || value == ""
+        positive_integer_param!(key)
+      end
+      %i[note reason review_note resolution_reason description label search q account_security_network
+         account_security_ip ip_address expires_at kind source status scope decision filter
+         confidence severity privacy_network operation fingerprint].each do |key|
+        value = params[key]
+        next if value.nil?
+        unless value.is_a?(String) && value.valid_encoding? && value.bytesize <= 8192 && !value.include?("\0")
+          raise Discourse::InvalidParameters.new(key)
+        end
+      end
     end
 
     def rate_limit!(suffix, limit = ADMIN_LIMIT, period = 1.minute)
@@ -837,7 +870,12 @@ module ::AccountSecurity
 
     def calibration_profile_params
       value = params.require(:profile)
-      value.respond_to?(:to_unsafe_h) ? value.to_unsafe_h : value.to_h
+      value = value.to_unsafe_h if value.respond_to?(:to_unsafe_h)
+      unless value.is_a?(Hash) && value.size <= ScoringCalibration::DEFAULT_PROFILE.size &&
+             value.values.all? { |v| v.is_a?(Numeric) || (v.is_a?(String) && v.bytesize <= 64) }
+        raise Discourse::InvalidParameters.new(:profile)
+      end
+      value
     end
 
     def ordered_confidence_distribution(counts)
@@ -857,8 +895,9 @@ module ::AccountSecurity
     end
 
     def positive_integer_value(value)
-      number = Integer(value, exception: false)
-      number&.positive? ? number : nil
+      return unless value.is_a?(Integer) || (value.is_a?(String) && value.match?(/\A[1-9][0-9]{0,18}\z/))
+      number = value.to_i
+      number if number.between?(1, 9_223_372_036_854_775_807)
     end
 
     def clean_required(value, max, name)
@@ -912,7 +951,7 @@ module ::AccountSecurity
     def parse_optional_time(value)
       return nil if value.blank?
       parsed = Time.zone.parse(value.to_s)
-      raise Discourse::InvalidParameters.new(:expires_at) if parsed <= Time.zone.now
+      raise Discourse::InvalidParameters.new(:expires_at) unless parsed && parsed > Time.zone.now
       parsed
     rescue ArgumentError, TypeError
       raise Discourse::InvalidParameters.new(:expires_at)
@@ -927,8 +966,8 @@ module ::AccountSecurity
         intelligence: serialize_intelligence(event.ip_intelligence),
         intelligence_snapshot: serialize_event_intelligence_snapshot(event.intelligence_snapshot),
         audit_history: RiskEventAuditTrail.history_for(event.id).map { |audit| serialize_risk_event_audit(audit) },
-        network_context: serialize_network_context(NetworkContext.for_ip(event.ip_address, locale: I18n.locale)),
-        temporary_block: serialize_temporary_block(temporary_block),
+        network_context: event.ip_anonymized? ? nil : serialize_network_context(NetworkContext.for_ip(event.ip_address, locale: I18n.locale)),
+        temporary_block: serialize_temporary_block(temporary_block, redact: event.ip_anonymized?),
         notification_suppression: serialize_notification_suppression(notification_suppression),
         provider_report: report && {
           id: report.id,
@@ -961,7 +1000,8 @@ module ::AccountSecurity
         severity: event.severity,
         risk_level: event.risk_level,
         evidence_strength: event.evidence_strength,
-        ip_address: event.ip_address.to_s,
+        ip_anonymized: event.ip_anonymized?,
+        ip_address: event.ip_anonymized? ? "—" : event.ip_address.to_s,
         status: event.status,
         occurrence_count: event.occurrence_count.to_i,
         created_at: event.created_at&.iso8601,
@@ -1036,11 +1076,11 @@ module ::AccountSecurity
       }
     end
 
-    def serialize_temporary_block(block)
+    def serialize_temporary_block(block, redact: false)
       return nil unless block
       {
         id: block.id,
-        ip_address: block.ip_address.to_s,
+        ip_address: redact ? "—" : block.ip_address.to_s,
         expires_at: block.expires_at&.iso8601,
         released_at: block.released_at&.iso8601,
         release_reason: block.release_reason,

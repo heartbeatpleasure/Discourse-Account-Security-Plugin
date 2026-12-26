@@ -175,7 +175,7 @@ module ::AccountSecurity
     end
 
     def review!(actor, params)
-      note = params[:note].to_s.strip
+      note = SafeText.plain(params[:note], max_chars: 501).to_s
       decision = params[:decision].to_s
       raise Discourse::InvalidParameters.new(:decision) unless EvasionReview::DECISIONS.include?(decision) && note.length.between?(1, 500)
       saved = with_current(Integer(params[:pair_id], exception: false)) do |pair, source, target, scope, review, now|

@@ -32,7 +32,7 @@ module ::AccountSecurity
         return unless SOURCES.key?(source) && enabled_sources.include?(source)
         DistributedMutex.synchronize("as-privacy-#{source}", validity: 300) do
           previous = FeedSnapshot.find_by(source: source)
-          next if previous&.status == "healthy" && previous.fetched_at && previous.fetched_at > 12.hours.ago
+          next if previous&.status == "healthy" && previous.fetched_at && previous.fetched_at.between?(12.hours.ago, Time.zone.now) && previous.entry_count.to_i.positive?
           ranges = parse(source, fetch(URI(SOURCES.fetch(source).first)))
           replace!(source, ranges, previous)
         end
@@ -46,6 +46,7 @@ module ::AccountSecurity
         http = Net::HTTP.new(uri.host, uri.port)
         http.use_ssl = true
         http.verify_mode = OpenSSL::SSL::VERIFY_PEER
+        http.verify_hostname = true if http.respond_to?(:verify_hostname=)
         http.min_version = OpenSSL::SSL::TLS1_2_VERSION
         http.open_timeout = 5
         http.read_timeout = 10
@@ -56,13 +57,16 @@ module ::AccountSecurity
         body = +"".b
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 60
         http.request(request) do |r|
-          raise InvalidFeed unless r.code == "200" && r["Content-Length"].to_i <= MAX_BYTES
+          length = r["Content-Length"]
+          raise InvalidFeed if length && !length.match?(/\A[0-9]{1,15}\z/)
+          raise InvalidFeed unless r.code == "200" && r["Content-Range"].nil? &&
+            [nil, "identity"].include?(r["Content-Encoding"]&.downcase) && length.to_i <= MAX_BYTES
           r.read_body do |chunk|
             raise InvalidFeed if body.bytesize + chunk.bytesize > MAX_BYTES ||
               Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
             body << chunk
           end
-          raise InvalidFeed if r["Content-Length"] && body.bytesize != r["Content-Length"].to_i
+          raise InvalidFeed if length && body.bytesize != length.to_i
         end
         body
       end

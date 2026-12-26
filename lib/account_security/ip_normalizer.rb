@@ -36,13 +36,15 @@ module ::AccountSecurity
     ].freeze
 
     def normalize(value)
-      text = value.to_s.strip
-      return nil if text.blank? || text.bytesize > 64 || text.include?("/")
+      text = value.to_s
+      return nil unless text.ascii_only? && !text.include?("\0")
+      text = text.strip
+      return nil if text.blank? || text.bytesize > 64 || !text.match?(/\A[0-9a-fA-F:.]+\z/)
 
       ip = IPAddr.new(text)
       ip = IPAddr.new(ip.native.to_s) if ip.ipv4_mapped?
       ip.to_s
-    rescue IPAddr::InvalidAddressError, IPAddr::AddressFamilyError
+    rescue IPAddr::Error
       nil
     end
 
@@ -52,7 +54,7 @@ module ::AccountSecurity
 
       ip = IPAddr.new(normalized)
       public?(ip) ? normalized : nil
-    rescue IPAddr::InvalidAddressError
+    rescue IPAddr::Error
       nil
     end
 
@@ -63,7 +65,7 @@ module ::AccountSecurity
     def family(value)
       ip = IPAddr.new(normalize(value).to_s)
       ip.ipv4? ? "ipv4" : "ipv6"
-    rescue IPAddr::InvalidAddressError
+    rescue IPAddr::Error
       nil
     end
 
@@ -74,23 +76,26 @@ module ::AccountSecurity
       ip = IPAddr.new(normalized)
       prefix = ip.ipv4? ? 32 : SiteSetting.account_security_ipv6_familiarity_prefix.to_i.clamp(48, 128)
       IPAddr.new("#{ip}/#{prefix}").to_range.first.to_s + "/#{prefix}"
-    rescue IPAddr::InvalidAddressError
+    rescue IPAddr::Error
       nil
     end
 
     def parse_network(value)
-      text = value.to_s.strip
-      return nil if text.blank? || text.bytesize > 80
+      text = value.to_s
+      return nil unless text.ascii_only? && !text.include?("\0")
+      text = text.strip
+      return nil if text.blank? || text.bytesize > 80 || !text.match?(%r{\A[0-9a-fA-F:.]+(?:/(?:0|[1-9][0-9]{0,2}))?\z})
 
-      ip = IPAddr.new(text)
-      prefix = text.include?("/") ? Integer(text.split("/", 2).last, exception: false) : (ip.ipv4? ? 32 : 128)
+      address, length = text.split("/", 2)
+      ip = IPAddr.new(address)
+      prefix = length ? length.to_i : (ip.ipv4? ? 32 : 128)
       return nil if prefix.nil?
       return nil if ip.ipv4? && !prefix.between?(0, 32)
       return nil if ip.ipv6? && !prefix.between?(0, 128)
 
       canonical = IPAddr.new("#{ip}/#{prefix}").to_range.first.to_s
       "#{canonical}/#{prefix}"
-    rescue IPAddr::InvalidAddressError
+    rescue IPAddr::Error
       nil
     end
 
@@ -113,7 +118,7 @@ module ::AccountSecurity
         network = IPAddr.new("#{normalized}/64").to_range.first.to_s
         "#{network}/64"
       end
-    rescue IPAddr::InvalidAddressError
+    rescue IPAddr::Error
       "unknown"
     end
   end

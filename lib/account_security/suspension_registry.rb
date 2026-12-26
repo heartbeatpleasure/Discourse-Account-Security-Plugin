@@ -79,7 +79,7 @@ module ::AccountSecurity
         raise Discourse::InvalidParameters.new(:user_id) unless user
         row = describe([user]).first
         decision = params[:decision].to_s
-        reason = params[:reason].to_s.strip
+        reason = SafeText.plain(params[:reason], max_chars: 501).to_s
         unless row[:fingerprint] == params[:fingerprint] && row[:revision].to_s == params[:revision].to_s &&
             ScopeReview::OPTIONS.include?(decision) && reason.present? && reason.length <= 500 &&
             (decision != "primary_permitted" || row[:primary_id]) && user.suspended_till > Time.zone.now

@@ -32,7 +32,7 @@ RSpec.describe AccountSecurity::SessionObservationRecorder do
 
   it "records at low frequency but keeps an immediate same-browser account switch" do
     token_hash = "a" * 64
-    started = Time.zone.now.change(usec: 0)
+    started = 3.hours.ago.change(usec: 0)
 
     first = described_class.record!(
       user_id: user_a.id,
@@ -65,7 +65,7 @@ RSpec.describe AccountSecurity::SessionObservationRecorder do
   end
 
   it "never infers negative browser evidence when accounts use different browser tokens" do
-    started = Time.zone.now.change(usec: 0)
+    started = 3.hours.ago.change(usec: 0)
     described_class.record!(
       user_id: user_a.id,
       ip: "8.8.8.8",
@@ -119,4 +119,11 @@ RSpec.describe AccountSecurity::SessionObservationRecorder do
     expect(observation.observed_at).to be < now + 1.hour
   end
 
+  it "rechecks user eligibility at write time and skips expired observations" do
+    attributes = { user_id: user_a.id, ip: "8.8.8.8", browser_token_hash: "e" * 64 }
+    expect(described_class.record!(**attributes, observed_at: 731.days.ago)).to be_nil
+    allow(AccountSecurity).to receive(:anonymized_user?).and_return(false, true)
+    expect(described_class.record!(**attributes)).to be_nil
+    expect(AccountSecurity::SessionObservation.where(user_id: user_a.id)).to be_empty
+  end
 end

@@ -78,7 +78,12 @@ module ::AccountSecurity
           # not spend memory parsing an untrusted third-party error body; the
           # status and bounded response headers are sufficient for fail-open
           # handling and quota/circuit state.
-          body = status.between?(200, 299) ? read_bounded_body(http_response, max_bytes) : ""
+          # Leave the request block early. Returning normally without reading
+          # makes Net::HTTP buffer the entire error body after the callback.
+          break unless status.between?(200, 299)
+          raise JSON::ParserError unless status == 200 && http_response["Content-Range"].nil? &&
+            [nil, "identity"].include?(http_response["Content-Encoding"]&.downcase)
+          body = read_bounded_body(http_response, max_bytes, deadline: started + 30)
         end
         latency = elapsed_ms(started)
         status = response.code.to_i
@@ -130,19 +135,24 @@ module ::AccountSecurity
       def apply_headers!(request)
         key = SiteSetting.account_security_abuseipdb_api_key.to_s.strip
         raise InvalidCredential if key.blank? || key.bytesize > 1024 || key.match?(/[[:cntrl:]]/)
+        request["Accept-Encoding"] = "identity"
         request["Accept"] = "application/json"
         request["Key"] = key
         request["User-Agent"] = USER_AGENT
       end
 
-      def read_bounded_body(response, max_bytes)
-        content_length = Integer(response["Content-Length"], exception: false)
+      def read_bounded_body(response, max_bytes, deadline: Process.clock_gettime(Process::CLOCK_MONOTONIC) + 30)
+        raw_length = response["Content-Length"]
+        raise JSON::ParserError if raw_length && !raw_length.match?(/\A[0-9]{1,15}\z/)
+        content_length = raw_length&.to_i
         raise ResponseTooLarge if content_length && content_length > max_bytes
-        body = +""
+        body = +"".b
         response.read_body do |chunk|
+          raise Net::ReadTimeout if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
           raise ResponseTooLarge if body.bytesize + chunk.bytesize > max_bytes
           body << chunk
         end
+        raise JSON::ParserError if content_length && body.bytesize != content_length
         body
       end
 
@@ -186,13 +196,16 @@ module ::AccountSecurity
         rows = rows["results"] if rows.is_a?(Hash)
         raise JSON::ParserError, "invalid blacklist payload" unless rows.is_a?(Array)
         raise ResponseTooLarge if rows.length > 20_000
-        rows.filter_map do |row|
+        normalized = rows.filter_map do |row|
           next unless row.is_a?(Hash)
           ip = IpNormalizer.normalize_public(row["ipAddress"])
           score = integer_or_nil(row["abuseConfidenceScore"])
           next if ip.blank? || score.nil? || !score.between?(0, 100)
           { ip: ip, score: score }
         end
+        # A partial response must not wipe the previous blacklist.
+        raise JSON::ParserError if normalized.empty? || normalized.length * 10 < rows.length * 9
+        normalized.group_by { |row| row[:ip] }.values.map { |group| group.max_by { |row| row[:score] } }
       end
 
       def handle_failure_status(status, headers, endpoint)
@@ -267,12 +280,13 @@ module ::AccountSecurity
       end
 
       def integer_or_nil(value)
-        Integer(value, exception: false)
+        return value if value.is_a?(Integer)
+        value.to_i if value.is_a?(String) && value.match?(/\A[0-9]{1,19}\z/)
       end
 
       def nonnegative_integer(value)
         n = integer_or_nil(value)
-        n && n >= 0 ? n : nil
+        n && n.between?(0, 2_147_483_647) ? n : nil
       end
 
       def elapsed_ms(started)

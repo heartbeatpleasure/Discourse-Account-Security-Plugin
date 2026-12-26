@@ -35,7 +35,7 @@ module ::AccountSecurity
     ALLOWED_DURATIONS = [60, 360, 1_440, 4_320, 10_080].freeze
 
     def eligible_event?(event)
-      event.present? &&
+      event.present? && !event.ip_anonymized? &&
         event.severity.in?(%w[high critical]) &&
         event.evidence_strength.in?(%w[strong corroborated]) &&
         !event.status.in?(%w[benign auto_resolved])
@@ -65,6 +65,8 @@ module ::AccountSecurity
         screened = nil
         tracked = nil
         TemporaryIpBlock.transaction do
+          event.lock!
+          raise NotEligible unless eligible_event?(event) && IpNormalizer.normalize_public(event.ip_address) == normalized
           screened = ScreenedIpAddress.create!(
             ip_address: normalized,
             action_type: ScreenedIpAddress.actions[:block],
@@ -117,10 +119,12 @@ module ::AccountSecurity
         current = TemporaryIpBlock.find_by(id: block.id)
         next [current, false] if current.blank? || current.released_at.present?
 
-        screened = ScreenedIpAddress.find_by(id: current.screened_ip_address_id)
         release_reason = reason.to_s.first(64)
 
-        TemporaryIpBlock.transaction do
+        changed = TemporaryIpBlock.transaction do
+          current.lock!
+          next if current.released_at.present?
+          screened = ScreenedIpAddress.lock.find_by(id: current.screened_ip_address_id)
           if screened.blank?
             release_reason = "already_missing"
           elsif !owned_screening?(screened, normalized)
@@ -135,7 +139,7 @@ module ::AccountSecurity
           end
           current.update!(update)
         end
-        [current, true]
+        [current, !!changed]
       end
 
       if released && release_changed
@@ -173,8 +177,12 @@ module ::AccountSecurity
       return false unless screened.action_type == ScreenedIpAddress.actions[:block]
       return false if normalized.blank?
 
-      IPAddr.new(screened.ip_address.to_s).to_s == normalized
-    rescue IPAddr::InvalidAddressError, IPAddr::AddressFamilyError
+      # IPAddr#to_s drops the prefix. Never release a broader rule even if
+      # the network's first address is equal to our original host.
+      value = screened.ip_address
+      address = value.is_a?(IPAddr) ? value : IPAddr.new(value.to_s)
+      address.prefix == (address.ipv4? ? 32 : 128) && address.to_s == normalized
+    rescue IPAddr::Error
       false
     end
   end

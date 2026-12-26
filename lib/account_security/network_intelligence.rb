@@ -25,8 +25,13 @@ module ::AccountSecurity
             "error"
           elsif !fetched
             "pending"
+          elsif snapshot.status != "healthy" || snapshot.entry_count.to_i <= 0 || fetched > Time.zone.now
+            "error"
           elsif fetched < (key == "tor" ? 6.hours.ago : 48.hours.ago)
             "stale"
+          elsif !(key == "tor" ? FeedEntry : PrivacyRange).where(source: key).exists?
+            # Empty storage is not evidence that the submitted IP is clear.
+            "error"
           else
             "healthy"
           end

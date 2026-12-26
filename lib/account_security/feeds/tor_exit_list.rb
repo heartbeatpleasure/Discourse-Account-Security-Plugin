@@ -27,13 +27,25 @@ module ::AccountSecurity
         response, body = fetch
         raise "unexpected_status" unless response.code.to_i == 200
 
-        ips = body.each_line.filter_map do |line|
+        addresses = {}
+        lines = 0
+        valid = 0
+        body.each_line do |line|
+          next if line.strip.empty? || line.start_with?("#")
+          lines += 1
+          raise "implausible_feed" if lines > 40_000
           next if line.bytesize > MAX_LINE_BYTES
-
-          IpNormalizer.normalize_public(line.strip)
-        end.uniq
+          ip = IpNormalizer.normalize_public(line.strip)
+          next unless ip
+          valid += 1
+          addresses[ip] = true
+        end
+        raise "implausible_feed" if valid * 10 < lines * 9
+        ips = addresses.keys
         raise "implausible_feed" if ips.length < 20 || ips.length > 20_000
 
+        previous = FeedSnapshot.find_by(source: "tor")&.entry_count.to_i
+        raise "implausible_feed" if previous.positive? && ips.size * 2 < previous
         replace!(ips)
         { success: true, entry_count: ips.length }
       end
@@ -70,21 +82,27 @@ module ::AccountSecurity
         http.write_timeout = 5 if http.respond_to?(:write_timeout=)
         http.max_retries = 0 if http.respond_to?(:max_retries=)
         request = Net::HTTP::Get.new(URI_ENDPOINT.request_uri)
+        request["Accept-Encoding"] = "identity"
         request["User-Agent"] = "Discourse-Account-Security/#{::AccountSecurity::PLUGIN_VERSION}"
         response = nil
-        body = +""
+        body = +"".b
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 15
         http.request(request) do |r|
           response = r
           status = r.code.to_i
           raise "redirect_not_allowed" if status.between?(300, 399)
-          next unless status == 200
-
-          length = Integer(r["Content-Length"], exception: false)
+          raise "unexpected_status" unless status == 200 && r["Content-Range"].nil? &&
+            [nil, "identity"].include?(r["Content-Encoding"]&.downcase)
+          raw_length = r["Content-Length"]
+          raise "invalid_length" if raw_length && !raw_length.match?(/\A[0-9]{1,15}\z/)
+          length = raw_length&.to_i
           raise "response_too_large" if length && length > MAX_BYTES
           r.read_body do |chunk|
             raise "response_too_large" if body.bytesize + chunk.bytesize > MAX_BYTES
+            raise "feed_timeout" if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
             body << chunk
           end
+          raise "incomplete_feed" if length && length != body.bytesize
         end
         [response, body]
       end

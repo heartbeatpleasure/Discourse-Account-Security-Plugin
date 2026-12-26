@@ -2,7 +2,7 @@
 
 # name: Discourse-Account-Security-Plugin
 # about: Adds provider-neutral account security intelligence and abuse-risk monitoring to Discourse.
-# version: 0.37.0
+# version: 0.38.0
 # authors: Chris
 
 add_admin_route "admin.account_security.title", "accountSecurity"
@@ -11,13 +11,15 @@ register_asset "stylesheets/common/account-security-staff-hint.scss"
 
 module ::AccountSecurity
   PLUGIN_NAME = "Discourse-Account-Security-Plugin"
-  PLUGIN_VERSION = "0.37.0"
+  PLUGIN_VERSION = "0.38.0"
   STORE_NAMESPACE = "account_security"
 
   def self.anonymized_user?(user)
-    user.present? && user.email.to_s.end_with?(::UserAnonymizer::EMAIL_SUFFIX)
-  rescue StandardError
-    false
+    user.present? && user.email.to_s.downcase.end_with?(::UserAnonymizer::EMAIL_SUFFIX.downcase)
+  rescue StandardError => e
+    # Skip optional evidence if eligibility cannot be established.
+    Rails.logger.warn("[account_security] user eligibility unavailable class=#{e.class}")
+    true
   end
 
   # Central eligibility scope for correlation discovery/recalculation. Discourse

@@ -88,4 +88,19 @@ RSpec.describe AccountSecurity::Providers::AbuseIpDb do
     ).to eq(now.to_i + 1.day.to_i)
   end
 
+  it "rejects a truncated or late provider body" do
+    response = instance_double(Net::HTTPResponse)
+    allow(response).to receive(:[]).with("Content-Length").and_return("8")
+    allow(response).to receive(:read_body).and_yield("{}")
+    expect { client.send(:read_bounded_body, response, 16) }.to raise_error(JSON::ParserError)
+    expect { client.send(:read_bounded_body, response, 16, deadline: -1) }.to raise_error(Net::ReadTimeout)
+  end
+
+  it "rejects malformed lists and retains the highest valid score per IP" do
+    row = { "ipAddress" => "8.8.8.8", "abuseConfidenceScore" => 80 }
+    invalid = row.merge("abuseConfidenceScore" => 93.5)
+    expect { client.send(:normalize_blacklist, { "data" => [row, invalid] }) }.to raise_error(JSON::ParserError)
+    data = [row, row.merge("abuseConfidenceScore" => 96)]
+    expect(client.send(:normalize_blacklist, { "data" => data })).to eq([{ ip: "8.8.8.8", score: 96 }])
+  end
 end

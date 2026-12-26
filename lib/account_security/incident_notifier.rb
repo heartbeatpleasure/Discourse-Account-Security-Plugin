@@ -20,6 +20,7 @@ module ::AccountSecurity
       mutex = "account-security-notify-event-#{event.id}"
       DistributedMutex.synchronize(mutex, validity: 30) do
         event.reload
+        return false if event.context.is_a?(Hash) && event.context["ip_anonymized"] == true
         return false if event.notified_at.present?
         return false if event.status.in?(%w[benign auto_resolved])
         return false if NotificationSuppressionManager.active_for(event)

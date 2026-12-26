@@ -102,6 +102,11 @@ module ::AccountSecurity
         .where("observed_at < ?", source.suspended_at)
       first, last = prior.pick(Arel.sql("MIN(observed_at)"), Arel.sql("MAX(observed_at)"))
       return false unless first && last && last - first >= 24.hours
+      # Include other registrations, login history and active tokens. A
+      # missing or inconclusive result must not produce a high-confidence alert.
+      return false unless CoreIpEvidence.candidate_user_ids_for_ip(
+        ip, current_user_id: target.id, max_group_users: 2,
+      ) == [source.id]
       clear_network?(ip)
     end
 

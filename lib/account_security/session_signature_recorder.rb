@@ -99,32 +99,19 @@ module ::AccountSecurity
     end
 
     def record_signature!(user_id:, network:, signature:, observed_at:, increment_existing: true)
-      record = SessionSignature.find_by(
-        user_id: user_id,
-        network_key: network,
-        signature_hash: signature,
-      )
-      if record
-        update_existing_record!(record, observed_at, increment_existing: increment_existing)
-      else
-        record = SessionSignature.create!(
-          user_id: user_id,
-          network_key: network,
-          signature_hash: signature,
-          first_seen_at: observed_at,
-          last_seen_at: observed_at,
-          observation_count: 1,
+      IdentityEvidence.with_current_user(user_id) do |current|
+        existing = SessionSignature.find_by(
+          user_id: current.id, network_key: network, signature_hash: signature,
         )
+        if existing
+          update_existing_record!(existing, observed_at, increment_existing: increment_existing)
+        else
+          SessionSignature.create!(
+            user_id: current.id, network_key: network, signature_hash: signature,
+            first_seen_at: observed_at, last_seen_at: observed_at, observation_count: 1,
+          )
+        end
       end
-      record
-    rescue ActiveRecord::RecordNotUnique
-      retry_record = SessionSignature.find_by(
-        user_id: user_id,
-        network_key: network,
-        signature_hash: signature,
-      )
-      update_existing_record!(retry_record, observed_at, increment_existing: increment_existing) if retry_record
-      retry_record
     end
 
     def update_existing_record!(record, observed_at, increment_existing:)

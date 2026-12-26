@@ -178,9 +178,12 @@ module ::AccountSecurity
 
     def numeric_value(raw, kind)
       if kind == "integer"
-        Integer(raw, exception: false)
+        return raw if raw.is_a?(Integer)
+        return raw.to_i if raw.is_a?(Float) && raw.finite? && raw == raw.to_i
+        raw.to_i if raw.is_a?(String) && raw.match?(/\A-?[0-9]{1,12}\z/)
       else
-        Float(raw, exception: false)&.round(4)
+        number = Float(raw, exception: false)
+        number.round(4) if number&.finite?
       end
     rescue TypeError, ArgumentError
       nil

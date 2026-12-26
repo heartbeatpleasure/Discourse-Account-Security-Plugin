@@ -7,7 +7,6 @@ module ::AccountSecurity
     OBSERVATION_INTERVAL = 24.hours
     MAX_RELATED_USERS = 20
     MUTEX_VALIDITY = 15
-    MAX_FUTURE_SKEW = 5.minutes
 
     def enabled?
       SiteSetting.account_security_enabled &&
@@ -25,11 +24,12 @@ module ::AccountSecurity
       normalized_ip = IpNormalizer.normalize(ip)
       return nil if normalized_ip.blank?
 
-      browser_hash = normalized_hash(browser_token_hash)
+      browser_hash = normalized_hash(browser_token_hash) if SiteSetting.account_security_browser_continuity_enabled
       client_hash = normalized_hash(client_signature_hash)
       now = Time.zone.now
-      observed_time = normalize_time(observed_at) || now
-      observed_time = now if observed_time > now + MAX_FUTURE_SKEW
+      observed_time = observed_at.nil? ? now : normalize_time(observed_at)
+      return nil unless observed_time && observed_time >= retention_cutoff
+      observed_time = [observed_time, now].min
 
       observation = nil
       DistributedMutex.synchronize(
@@ -43,13 +43,15 @@ module ::AccountSecurity
           observed_at: observed_time,
         )
 
-        observation = SessionObservation.create!(
-          user_id: user.id,
-          ip_address: normalized_ip,
-          browser_token_hash: browser_hash,
-          client_signature_hash: client_hash,
-          observed_at: observed_time,
-        )
+        observation = IdentityEvidence.with_current_user(user.id) do |current|
+          SessionObservation.create!(
+            user_id: current.id,
+            ip_address: normalized_ip,
+            browser_token_hash: browser_hash,
+            client_signature_hash: client_hash,
+            observed_at: observed_time,
+          )
+        end
       end
       return nil unless observation
 

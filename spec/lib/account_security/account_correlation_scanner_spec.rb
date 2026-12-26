@@ -199,4 +199,11 @@ RSpec.describe AccountSecurity::AccountCorrelationScanner do
     expect(index.peers_for(1, 20).to_a).to eq([100])
     expect(index.peers_for(2, 20)).to be_empty
   end
+
+  it "records a queue failure without leaving a pending scan" do
+    allow(Jobs).to receive(:enqueue).and_raise(RuntimeError, "queue unavailable")
+    expect(described_class.enqueue!).to include(success: false, error_code: "scan_failed")
+    expect(described_class.status).to include(state: "failed")
+    expect(described_class.health_history[:last_failure_at]).to be_present
+  end
 end

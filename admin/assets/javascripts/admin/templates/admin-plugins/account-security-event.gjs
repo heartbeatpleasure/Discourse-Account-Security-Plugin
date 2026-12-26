@@ -185,7 +185,9 @@ export default RouteTemplate(
         <div class="as-page__actions">
           <a class="btn" href={{eventsUrl}}>{{i18n "admin.account_security.event_detail.back_events"}}</a>
           <a class="btn" href={{overviewUrl}}>{{i18n "admin.account_security.back_overview"}}</a>
-          <button class="btn" type="button" disabled={{@controller.isWorking}} {{on "click" @controller.refreshEvent}}>{{i18n "admin.account_security.event_detail.refresh"}}</button>
+          {{#unless @controller.event.ip_anonymized}}
+            <button class="btn" type="button" disabled={{@controller.isWorking}} {{on "click" @controller.refreshEvent}}>{{i18n "admin.account_security.event_detail.refresh"}}</button>
+          {{/unless}}
         </div>
       </section>
 

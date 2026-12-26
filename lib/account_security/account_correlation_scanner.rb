@@ -47,11 +47,22 @@ module ::AccountSecurity
           stale_recovered: false,
           error_code: nil,
         )
-        Jobs.enqueue(
-          :account_security_rebuild_correlations,
-          requested_by_id: requested_by_id,
-          source: safe_source(source),
-        )
+        begin
+          Jobs.enqueue(
+            :account_security_rebuild_correlations,
+            requested_by_id: requested_by_id,
+            source: safe_source(source),
+          )
+        rescue StandardError => e
+          # Do not keep staff locked out by a stale queued flag after a
+          # synchronous queue failure. The run mutex still guards execution.
+          failed_at = Time.zone.now
+          write_status(state: "failed", requested_by_id: requested_by_id, source: safe_source(source),
+                       completed_at: failed_at.iso8601, error_code: "scan_failed")
+          write_history_timestamp(LAST_FAILURE_KEY, failed_at)
+          Rails.logger.warn("[account_security] correlation enqueue failed class=#{e.class}")
+          next { success: false, error_code: "scan_failed", scan: status }
+        end
         { success: true, scan: status }
       end
     end
@@ -416,7 +427,7 @@ module ::AccountSecurity
           current[:queued_at].presence
         end
       parsed = parse_status_time(timestamp)
-      parsed.present? && parsed < STALE_STATUS_AFTER.seconds.ago
+      parsed.blank? || parsed < STALE_STATUS_AFTER.seconds.ago || parsed > Time.zone.now + 5.minutes
     end
 
     def parse_status_time(value)

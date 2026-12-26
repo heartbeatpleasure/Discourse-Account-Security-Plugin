@@ -62,29 +62,19 @@ module ::AccountSecurity
       return nil unless enabled?
       return nil unless valid_hash?(token_hash)
 
-      user = User.human_users.where(staged: false).find_by(id: user_id.to_i)
-      return nil if user.blank? || AccountSecurity.anonymized_user?(user)
-
-      record = BrowserContinuity.find_by(user_id: user.id, token_hash: token_hash)
-      if record
-        update_existing_record!(record, observed_at)
-      else
-        record = BrowserContinuity.create!(
-          user_id: user.id,
-          token_hash: token_hash,
-          first_seen_at: observed_at,
-          last_seen_at: observed_at,
-          observation_count: 1,
-        )
+      record = IdentityEvidence.with_current_user(user_id.to_i) do |user|
+        existing = BrowserContinuity.find_by(user_id: user.id, token_hash: token_hash)
+        if existing
+          update_existing_record!(existing, observed_at)
+        else
+          BrowserContinuity.create!(
+            user_id: user.id, token_hash: token_hash,
+            first_seen_at: observed_at, last_seen_at: observed_at, observation_count: 1,
+          )
+        end
       end
-
-      recalculate_related_pairs!(user.id, token_hash, observed_at) if recalculate
+      recalculate_related_pairs!(record.user_id, token_hash, observed_at) if record && recalculate
       record
-    rescue ActiveRecord::RecordNotUnique
-      retry_record = BrowserContinuity.find_by(user_id: user_id.to_i, token_hash: token_hash)
-      update_existing_record!(retry_record, observed_at) if retry_record
-      recalculate_related_pairs!(user_id.to_i, token_hash, observed_at) if recalculate
-      retry_record
     rescue StandardError => e
       Rails.logger.warn("[account_security] browser continuity record failed class=#{e.class}")
       nil

@@ -112,4 +112,22 @@ RSpec.describe AccountSecurity::TemporaryIpBlockManager do
     expect(block.released_at).to be_present
     expect(ScreenedIpAddress.find_by(id: block.screened_ip_address_id)).to be_nil
   end
+
+  it "protects a replacement subnet with the same first address as the tracked host" do
+    rule = ScreenedIpAddress.new(action_type: ScreenedIpAddress.actions[:block])
+    allow(rule).to receive(:ip_address).and_return(IPAddr.new("8.8.8.8/29"))
+    expect(described_class.owned_screening?(rule, "8.8.8.8")).to eq(false)
+    allow(rule).to receive(:ip_address).and_return("8.8.8.8/32")
+    expect(described_class.owned_screening?(rule, "8.8.8.8")).to eq(true)
+  end
+
+  it "never treats an anonymized IP as an actionable address" do
+    item = event
+    item.update!(event_type: "auth_failure_cluster", evidence_strength: "corroborated",
+                 context: { "local_abuse_confirmed" => true, "threshold_exceeded" => true })
+    expect(AccountSecurity::AbuseReporter.reportable_event?(item)).to eq(true)
+    item.update!(context: item.context.merge("ip_anonymized" => true))
+    expect(AccountSecurity::AbuseReporter.reportable_event?(item)).to eq(false)
+    expect(described_class.eligible_event?(item)).to eq(false)
+  end
 end
