@@ -233,6 +233,13 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
   }
 
   @action
+  toggleAudit(event) {
+    if (event.target.open && !this.audit && !this.auditBusy) {
+      this.loadAudit(0);
+    }
+  }
+
+  @action
   async loadAudit(beforeId) {
     if (this.auditBusy) {
       return;
@@ -991,12 +998,6 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
       feedWarning: (data.intelligence_sources || []).some((feed) =>
         ["error", "stale"].includes(feed.status)
       ),
-      feeds: (data.intelligence_sources || []).map((feed) => ({
-        ...feed,
-        name: i18n(`admin.account_security.correlations.intel.source_${feed.key}`),
-        state: i18n(`admin.account_security.correlations.intel.${feed.status}`),
-        lastUpdate: feed.fetched_at ? formatAccountSecurityDateTime(feed.fetched_at) : "—",
-      })),
       scan: this.decorateScan(data.scan),
       schedule: this.decorateSchedule(data.schedule),
       items,
@@ -1457,6 +1458,12 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
       this.registrySearch = "";
       this.loadRegistry(1);
     }
+  }
+
+  @action
+  submitRegistry(event) {
+    event.preventDefault();
+    this.loadRegistry(1);
   }
 
   @action

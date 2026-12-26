@@ -47,6 +47,18 @@ export default class AdminPluginsAccountSecurityHealthController extends Control
     this.syncingFeed = null;
   }
 
+  get intelligenceRows() {
+    return (this.data?.intelligence_sources || []).map((feed) => ({
+      name: i18n(`admin.account_security.correlations.intel.source_${feed.key}`),
+      state: i18n(`admin.account_security.correlations.intel.${feed.status}`),
+      tone: feed.status === "healthy" ? "current" :
+        ["error", "stale"].includes(feed.status) ? "warning" : "neutral",
+      entries: feed.status === "disabled" || !feed.fetched_at
+        ? "—" : Number(feed.count).toLocaleString(),
+      lastUpdate: feed.fetched_at ? formatAccountSecurityDateTime(feed.fetched_at) : "—",
+    }));
+  }
+
   get correlationAutoScanLabel() {
     const allowed = ["off", "weekly", "monthly", "quarterly", "yearly"];
     const value = this.data?.configuration?.correlation_auto_scan_frequency;

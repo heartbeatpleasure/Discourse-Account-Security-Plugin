@@ -56,6 +56,11 @@ RSpec.describe AccountSecurity::AdminController do
     expect(response.status).to eq(200)
     expect(response.headers["Cache-Control"]).to include("no-store")
     expect(response.body).not_to include("super-secret-test-key")
+    rows = response.parsed_body.fetch("intelligence_sources")
+    expect(rows.map { |row| row.fetch("key") }).to contain_exactly("vpn4", "vpn6", "relay", "tor")
+    rows.each do |row|
+      expect(row.keys - %w[key status count fetched_at]).to be_empty
+    end
   end
 
   it "does not permit provider abuse reporting while the setting is disabled" do

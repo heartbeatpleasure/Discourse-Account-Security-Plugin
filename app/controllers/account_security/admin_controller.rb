@@ -684,12 +684,12 @@ module ::AccountSecurity
     end
 
     def health
-      render_json_dump(Health.payload)
+      render_health(Health.payload)
     end
 
     def health_test
       rate_limit!("health-test", 2, 10.minutes)
-      render_json_dump(Health.test!)
+      render_health(Health.test!)
     end
 
     def reset_circuit
@@ -716,7 +716,7 @@ module ::AccountSecurity
         action: "feed_synced",
         details: { feed: source, result: result.dig(:feed_sync, :success) == true ? "success" : "failed" },
       )
-      render_json_dump(result)
+      render_health(result)
     end
 
     def statistics
@@ -740,6 +740,14 @@ module ::AccountSecurity
     end
 
     private
+
+    # Include the same read-only diagnostics after refresh, provider test and sync.
+    def render_health(payload)
+      if payload[:feeds]
+        payload = payload.merge(intelligence_sources: NetworkIntelligence.sources)
+      end
+      render_json_dump(payload)
+    end
 
     def disable_response_caching
       response.headers["Cache-Control"] = "no-store, private"

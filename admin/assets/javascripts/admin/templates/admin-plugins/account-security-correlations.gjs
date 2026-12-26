@@ -9,6 +9,7 @@ import getURL from "discourse/lib/get-url";
 import dIcon from "discourse/ui-kit/helpers/d-icon";
 import { i18n } from "discourse-i18n";
 
+const healthUrl = getURL("/admin/plugins/account-security-health");
 const overviewUrl = getURL("/admin/plugins/account-security");
 const settingsUrl = getURL(
   "/admin/site_settings/category/all_results?filter=account_security"
@@ -1013,6 +1014,106 @@ export default RouteTemplate(
         .as-correlation__view-tabs { display: grid; grid-template-columns: 1fr; }
         .as-correlation__view-tab { text-align: left; }
       }
+      .as-correlation :is(.as-investigation, .as-filter-panel) {
+        container-type: inline-size;
+        --as-input-height: 2.5rem;
+      }
+      .as-investigation-links { float: inline-end; margin-inline-start: .8rem; }
+      .as-investigation-links a { font-size: var(--font-down-1); }
+      .as-investigation-links .as-correlation__warning { display: block; margin-bottom: .4rem; }
+      .as-correlation :is(.as-audit, .as-registry, .as-filter-help) > summary {
+        cursor: pointer;
+        color: var(--tertiary);
+        font-weight: 600;
+        width: fit-content;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+      }
+      .as-audit-tools, .as-shortcuts {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .6rem;
+        align-items: center;
+      }
+      .as-audit-tools { clear: both; padding-block: 1rem; }
+      .as-audit-tools p { flex: 1 1 23rem; }
+      .as-audit-row, .as-registry-entry {
+        display: grid;
+        gap: .65rem 1rem;
+        padding: .9rem 0;
+        align-items: center;
+        border-top: 1px solid var(--as-border);
+        overflow-wrap: anywhere;
+      }
+      .as-audit-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .as-audit-row > :is(strong, button, .as-audit-time) { grid-column: 1/-1; }
+      .as-audit-head { display: none; }
+      .as-audit-time, .as-registry-entry > div { display: grid; justify-items: start; gap: .2rem; }
+      .as-audit-time, .as-audit-count { font-variant-numeric: tabular-nums; }
+      .as-audit-count small, .as-audit-time small, .as-registry-entry small { display: block; color: var(--primary-high); }
+      .as-correlation .as-audit-foot { margin-block-start: .8rem; }
+      .as-audit-foot, .as-audit-tools p, .as-registry p, .as-filter-help {
+        font-size: var(--font-down-1);
+        line-height: 1.5;
+        color: var(--primary-high);
+      }
+      .as-shortcuts { padding-bottom: 1rem; border-bottom: 1px solid var(--as-border); margin-bottom: 1rem; }
+      .as-shortcuts .btn { max-width: 100%; white-space: normal; }
+      .as-correlation .as-filter-panel .as-correlation__filters,
+      .as-registry-search { display: grid; grid-template-columns: minmax(0,1fr); gap: .85rem; align-items: end; }
+      .as-correlation .as-filter-panel .as-correlation__field label { margin: 0; }
+      .as-correlation .as-filter-panel :is(.as-correlation__filters, .as-registry-search) :is(input[type="search"], select, button.btn) {
+        box-sizing: border-box;
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
+        height: var(--as-input-height);
+        min-height: var(--as-input-height);
+        margin: 0;
+        border-radius: .4rem;
+        font-size: inherit;
+      }
+      .as-correlation .as-filter-panel :is(input[type="search"], select) {
+        padding-inline: .65rem;
+        border: 1px solid var(--as-border);
+        background-color: var(--as-surface);
+      }
+      .as-correlation .as-filter-panel select { padding-inline-end: 1.65rem; }
+      .as-filter-help { margin-top: .8rem; }
+      .as-registry { border-top: 1px solid var(--as-border); margin-top: 1rem; padding-top: 1rem; }
+      .as-correlation .as-filter-help p, .as-correlation .as-registry p { margin-top: .65rem; }
+      .as-correlation .as-registry-search { margin-block: 1rem; }
+      @container (max-width: 40rem) {
+        .as-investigation-links { float: none; margin: 0 0 .7rem; }
+      }
+      @container (min-width: 31rem) {
+        .as-registry-search { grid-template-columns: minmax(0,1fr) 10.75rem; }
+      }
+      @container (min-width: 36rem) {
+        .as-correlation .as-filter-panel .as-correlation__filters { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+      }
+      @container (min-width: 49rem) {
+        .as-audit-row {
+          grid-template-columns: 1.15fr 1.6fr .82fr .82fr 9rem;
+          padding-inline: .65rem;
+        }
+        .as-audit-row > :is(strong, button, .as-audit-time) { grid-column: auto; }
+        .as-audit-head {
+          display: grid;
+          background: var(--primary-very-low);
+          font-weight: 600;
+          color: var(--primary-high);
+          font-size: var(--font-down-1);
+          border: 0;
+          padding-block: .6rem;
+        }
+        .as-audit-count small { display: none; }
+        .as-audit-count, .as-audit-head > span:nth-child(n+3) { text-align: center; }
+        .as-registry-entry { grid-template-columns: 1fr 1.2fr 1fr auto; }
+      }
+      @container (min-width: 55rem) {
+        .as-correlation .as-filter-panel .as-correlation__filters { grid-template-columns: minmax(17rem, 1.1fr) minmax(10rem, .68fr) minmax(15rem, 1.25fr) 10.75rem; }
+      }
     </style>
 
     <div class="as-correlation">
@@ -1280,61 +1381,60 @@ export default RouteTemplate(
         {{/if}}
       </section>
 
-      <section class="as-correlation__panel">
-        <details class="as-net-action">
-          <summary>
-            {{i18n "admin.account_security.correlations.intel.sources"}}
-            {{#if @controller.data.feedWarning}}
-              <span class="as-correlation__warning">{{i18n "admin.account_security.correlations.intel.warning"}}</span>
-            {{/if}}
-          </summary>
-          <p class="as-correlation__muted">{{i18n "admin.account_security.correlations.intel.explain"}}</p>
-          {{#each @controller.data.feeds as |feed|}}
-            <div class="as-net-row">
-              <strong>{{feed.name}}</strong>
-              <span class="as-correlation__badge">{{feed.state}}</span>
-              <span>{{i18n "admin.account_security.correlations.intel.entries"}} {{feed.count}}</span>
-              <span>{{i18n "admin.account_security.correlations.intel.last"}} {{feed.lastUpdate}}</span>
-            </div>
-          {{/each}}
-          <p class="as-correlation__muted">{{i18n "admin.account_security.correlations.intel.schedule"}}</p>
-        </details>
-        <details class="as-net-action">
+      <section class="as-correlation__panel as-investigation">
+        <div class="as-investigation-links">
+          {{#if @controller.data.feedWarning}}<span class="as-correlation__warning">{{i18n "admin.account_security.correlations.intel.warning"}}</span>{{/if}}
+          <a href={{healthUrl}}>{{i18n "admin.account_security.correlations.intel.health_link"}} →</a>
+        </div>
+        <details class="as-audit" {{on "toggle" @controller.toggleAudit}}>
           <summary>{{i18n "admin.account_security.correlations.intel.audit"}}</summary>
-          <p class="as-correlation__muted">{{i18n "admin.account_security.correlations.intel.audit_help"}}</p>
-          <button type="button" class="btn btn-small" disabled={{@controller.auditBusy}} {{on "click" (fn @controller.loadAudit 0)}}>{{i18n "admin.account_security.correlations.intel.latest"}}</button>
-          {{#if @controller.audit}}
+          <div class="as-audit-tools">
+            <p class="as-correlation__muted">{{i18n "admin.account_security.correlations.intel.audit_help"}}</p>
+            <button type="button" class="btn btn-small" disabled={{@controller.auditBusy}} {{on "click" (fn @controller.loadAudit 0)}}>{{i18n "admin.account_security.correlations.intel.latest"}}</button>
+          </div>
+          {{#if @controller.audit.items.length}}
+            <div class="as-audit-row as-audit-head">
+              <span>{{i18n "admin.account_security.correlations.intel.people"}}</span>
+              <span>{{i18n "admin.account_security.correlations.intel.window"}}</span>
+              <span>{{i18n "admin.account_security.correlations.intel.samples"}}</span>
+              <span>{{i18n "admin.account_security.correlations.intel.same"}}</span>
+              <span></span>
+            </div>
             {{#each @controller.audit.items as |row|}}
-              <div class="as-net-row">
+              <div class="as-audit-row">
                 <strong>{{if row.actor row.actor "—"}} → {{if row.target row.target "—"}}</strong>
-                <span>{{row.from}} – {{row.to}}</span>
-                {{#unless row.explicit_stop}}<span class="as-correlation__badge">{{i18n "admin.account_security.correlations.intel.estimated"}}</span>{{/unless}}
-                <span>{{i18n "admin.account_security.correlations.intel.samples"}} {{row.overlaps}}</span>
-                <span>{{i18n "admin.account_security.correlations.intel.same"}} {{row.browser_matches}}</span>
+                <div class="as-audit-time">
+                  <span>{{row.from}}</span>
+                  <span>→ {{row.to}}</span>
+                  {{#unless row.explicit_stop}}<small>{{i18n "admin.account_security.correlations.intel.estimated"}}</small>{{/unless}}
+                </div>
+                <div class="as-audit-count"><small>{{i18n "admin.account_security.correlations.intel.samples"}}</small>{{row.overlaps}}</div>
+                <div class="as-audit-count"><small>{{i18n "admin.account_security.correlations.intel.same"}}</small>{{row.browser_matches}}</div>
                 {{#if row.target}}
                   <button type="button" class="btn btn-small" {{on "click" (fn @controller.auditPairs row.target)}}>{{i18n "admin.account_security.correlations.intel.pairs"}}</button>
                 {{/if}}
               </div>
-            {{else}}
-              <p>{{i18n "admin.account_security.correlations.intel.empty"}}</p>
             {{/each}}
             {{#if @controller.audit.next_id}}
               <button type="button" class="btn btn-small" disabled={{@controller.auditBusy}} {{on "click" (fn @controller.loadAudit @controller.audit.next_id)}}>{{i18n "admin.account_security.correlations.intel.older"}}</button>
             {{/if}}
+          {{else}}
+            {{#if @controller.audit}}<p>{{i18n "admin.account_security.correlations.intel.empty"}}</p>{{/if}}
           {{/if}}
+          <p class="as-audit-foot">{{i18n "admin.account_security.correlations.intel.audit_note"}}</p>
         </details>
       </section>
 
-      <section class="as-correlation__panel">
-        <div class="as-net-row">
+      <section class="as-correlation__panel as-filter-panel">
+        <div class="as-shortcuts">
           <button type="button" class="btn btn-small" {{on "click" @controller.resetFilters}}>{{i18n "admin.account_security.correlations.reset_work"}}</button>
           <button type="button" class="btn btn-small" {{on "click" (fn @controller.filterWork "reopened")}}>{{i18n "admin.account_security.correlations.reopened"}} ({{@controller.data.reopened_count}})</button>
           <button type="button" class="btn btn-small" {{on "click" (fn @controller.filterWork "network_context")}}>{{i18n "admin.account_security.correlations.network_context"}} ({{@controller.data.classified_count}})</button>
         </div>
         <div class="as-correlation__filters">
           <div class="as-correlation__field">
-            <label>{{i18n "admin.account_security.correlations.filter_status"}}</label>
-            <select {{on "change" @controller.setStatus}}>
+            <label for="as-filter_status">{{i18n "admin.account_security.correlations.filter_status"}}</label>
+            <select id="as-filter_status" {{on "change" @controller.setStatus}}>
               <option value="unresolved" selected={{eq @controller.status "unresolved"}}>{{i18n "admin.account_security.correlations.work"}}</option>
               <option value="reopened" selected={{eq @controller.status "reopened"}}>{{i18n "admin.account_security.correlations.reopened"}}</option>
               <option value="network_context" selected={{eq @controller.status "network_context"}}>{{i18n "admin.account_security.correlations.network_context"}}</option>
@@ -1347,8 +1447,8 @@ export default RouteTemplate(
             </select>
           </div>
           <div class="as-correlation__field">
-            <label>{{i18n "admin.account_security.correlations.filter_confidence"}}</label>
-            <select {{on "change" @controller.setConfidence}}>
+            <label for="as-filter_confidence">{{i18n "admin.account_security.correlations.filter_confidence"}}</label>
+            <select id="as-filter_confidence" {{on "change" @controller.setConfidence}}>
               <option value="" selected={{eq @controller.confidence ""}}>{{i18n "admin.account_security.all"}}</option>
               <option value="weak" selected={{eq @controller.confidence "weak"}}>{{i18n "admin.account_security.correlations.confidences.weak"}}</option>
               <option value="moderate" selected={{eq @controller.confidence "moderate"}}>{{i18n "admin.account_security.correlations.confidences.moderate"}}</option>
@@ -1357,26 +1457,31 @@ export default RouteTemplate(
             </select>
           </div>
           <div class="as-correlation__field">
-            <label>{{i18n "admin.account_security.correlations.search"}}</label>
-            <input type="search" placeholder={{i18n "admin.account_security.correlations.search_placeholder"}} value={{@controller.search}} {{on "input" @controller.setSearch}} {{on "keydown" @controller.searchOnEnter}} />
+            <label for="as-search">{{i18n "admin.account_security.correlations.search"}}</label>
+            <input id="as-search" type="search" placeholder={{i18n "admin.account_security.correlations.search_placeholder"}} value={{@controller.search}} {{on "input" @controller.setSearch}} {{on "keydown" @controller.searchOnEnter}} />
           </div>
           <button class="btn" type="button" {{on "click" @controller.applyFilters}}>{{i18n "admin.account_security.correlations.apply"}}</button>
         </div>
-        <p class="as-correlation__muted">{{i18n "admin.account_security.correlations.work_hint"}}</p>
-        <details class="as-net-action" {{on "toggle" @controller.toggleRegistry}}>
+        <details class="as-filter-help">
+          <summary>{{i18n "admin.account_security.correlations.intel.help"}}</summary>
+          <p class="as-correlation__muted">{{i18n "admin.account_security.correlations.work_hint"}}</p>
+          <p class="as-correlation__muted as-correlation__filter-hint">{{i18n "admin.account_security.correlations.filters_apply_views"}}</p>
+        </details>
+        <details class="as-registry" {{on "toggle" @controller.toggleRegistry}}>
           <summary>{{i18n "admin.account_security.correlations.registry"}}</summary>
           <p>{{i18n "admin.account_security.correlations.network_hint"}}</p>
-          <div class="as-net-row">
+          <form class="as-registry-search" {{on "submit" @controller.submitRegistry}}>
             <input type="search" aria-label={{i18n "admin.account_security.correlations.network_search"}} placeholder={{i18n "admin.account_security.correlations.network_search"}} value={{@controller.registrySearch}} {{on "input" @controller.setRegistrySearch}} />
-            <button type="button" class="btn" disabled={{@controller.registryBusy}} {{on "click" (fn @controller.loadRegistry 1)}}>{{i18n "admin.account_security.correlations.apply"}}</button>
-          </div>
+            <button type="submit" class="btn" disabled={{@controller.registryBusy}}>{{i18n "admin.account_security.correlations.intel.find"}}</button>
+          </form>
           {{#if @controller.registry}}
             {{#each @controller.registry.items as |row|}}
-              <div class="as-net-row">
-                <strong>{{row.ip_address}}</strong><span class="as-correlation__badge">{{row.label}}</span>
-                <span>{{row.description}}</span><span>{{row.actor}}</span>
-                <span>{{i18n "admin.account_security.correlations.network_until"}} {{row.expiry}}</span>
-                {{#if row.expired}}<strong>{{i18n "admin.account_security.correlations.network_expired"}}</strong>{{/if}}
+              <div class="as-registry-entry">
+                <div><strong>{{row.ip_address}}</strong><span class="as-correlation__badge">{{row.label}}</span></div>
+                <div><span>{{row.description}}</span><small>{{row.actor}}</small></div>
+                <div><small>{{i18n "admin.account_security.correlations.network_until"}}</small>{{row.expiry}}
+                  {{#if row.expired}}<strong>{{i18n "admin.account_security.correlations.network_expired"}}</strong>{{/if}}
+                </div>
                 <button type="button" class="btn btn-small" disabled={{@controller.registryBusy}} {{on "click" (fn @controller.removeNetwork row)}}>{{i18n "admin.account_security.correlations.network_remove"}}</button>
               </div>
             {{else}}<p>{{i18n "admin.account_security.correlations.network_empty"}}</p>{{/each}}
@@ -1385,7 +1490,6 @@ export default RouteTemplate(
           {{/if}}
         </details>
         {{#if @controller.networkPending}}<p class="as-correlation__warning" role="status">{{i18n "admin.account_security.correlations.network_saved"}}</p>{{/if}}
-        <p class="as-correlation__muted as-correlation__filter-hint">{{i18n "admin.account_security.correlations.filters_apply_views"}}</p>
       </section>
 
       {{#if @controller.data}}

@@ -143,6 +143,59 @@ export default RouteTemplate(
         .as-page__metrics, .as-page__feed-summary, .as-page__local-context-grid { grid-template-columns: 1fr; }
         .as-page__actions { width: 100%; justify-content: flex-start; }
       }
+      .as-feed-health { container-type: inline-size; }
+      .as-feed-health .as-source-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: .55rem 1rem;
+        align-items: center;
+        padding: .9rem 0;
+        border-top: 1px solid var(--as-border);
+        overflow-wrap: anywhere;
+      }
+      .as-feed-health .as-source-head { display: none; }
+      .as-feed-health .as-source-number { font-variant-numeric: tabular-nums; }
+      .as-feed-health .as-source-state {
+        display: inline-flex;
+        align-items: center;
+        gap: .45em;
+        font-weight: 600;
+        font-size: var(--font-down-1);
+        max-width: 100%;
+      }
+      .as-feed-health .as-source-state::before {
+        content: "";
+        flex: 0 0 .58em;
+        height: .58em;
+        background: var(--primary-medium);
+        border-radius: 50%;
+      }
+      .as-feed-health .as-source-state.current::before { background: var(--success); }
+      .as-feed-health .as-source-state.warning::before { background: var(--danger); }
+      .as-feed-health .as-source-meta { grid-column: 1 / -1; }
+      .as-feed-health .as-source-meta small {
+        color: var(--primary-high);
+        margin-inline-end: .6em;
+      }
+      @container (min-width: 44rem) {
+        .as-feed-health .as-source-row {
+          grid-template-columns: 1.05fr .82fr .52fr 1.35fr;
+          gap: 1.2rem;
+        }
+        .as-feed-health .as-source-head {
+          display: grid;
+          color: var(--primary-high);
+          font-weight: 600;
+          font-size: var(--font-down-1);
+          background: var(--primary-very-low);
+          border: 0;
+          padding-block: .6rem;
+        }
+        .as-feed-health .as-source-row { padding-inline: .8rem; }
+        .as-feed-health .as-source-meta { grid-column: auto; }
+        .as-feed-health .as-source-number { text-align: end; }
+        .as-feed-health .as-source-meta small { display: none; }
+      }
     </style>
 
     <div class="as-page">
@@ -223,6 +276,30 @@ export default RouteTemplate(
             </div>
           </div>
         </section>
+
+        {{#if @controller.data.intelligence_sources}}
+          <section class="as-page__panel as-feed-health" id="as-network-sources">
+            <div class="as-page__section-title">
+              <h2>{{i18n "admin.account_security.correlations.intel.sources"}}</h2>
+              <p class="as-page__muted">{{i18n "admin.account_security.correlations.intel.explain"}}</p>
+            </div>
+            <div class="as-source-row as-source-head">
+              <span>{{i18n "admin.account_security.correlations.intel.source"}}</span>
+              <span>{{i18n "admin.account_security.correlations.filter_status"}}</span>
+              <span class="as-source-number">{{i18n "admin.account_security.correlations.intel.entries"}}</span>
+              <span>{{i18n "admin.account_security.correlations.intel.last"}}</span>
+            </div>
+            {{#each @controller.intelligenceRows as |feed|}}
+              <div class="as-source-row">
+                <strong>{{feed.name}}</strong>
+                <span class="as-source-state {{feed.tone}}">{{feed.state}}</span>
+                <span class="as-source-meta as-source-number"><small>{{i18n "admin.account_security.correlations.intel.entries"}}</small>{{feed.entries}}</span>
+                <span class="as-source-meta"><small>{{i18n "admin.account_security.correlations.intel.last"}}</small>{{feed.lastUpdate}}</span>
+              </div>
+            {{/each}}
+            <p class="as-page__hint as-page__hint--spaced">{{i18n "admin.account_security.correlations.intel.schedule"}}</p>
+          </section>
+        {{/if}}
 
         {{#if @controller.correlationHealth}}
           <section class="as-page__panel">
