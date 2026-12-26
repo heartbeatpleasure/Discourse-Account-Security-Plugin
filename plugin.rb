@@ -2,7 +2,7 @@
 
 # name: Discourse-Account-Security-Plugin
 # about: Adds provider-neutral account security intelligence and abuse-risk monitoring to Discourse.
-# version: 0.33.1
+# version: 0.35.0
 # authors: Chris
 
 add_admin_route "admin.account_security.title", "accountSecurity"
@@ -10,7 +10,7 @@ enabled_site_setting :account_security_enabled
 
 module ::AccountSecurity
   PLUGIN_NAME = "Discourse-Account-Security-Plugin"
-  PLUGIN_VERSION = "0.33.1"
+  PLUGIN_VERSION = "0.35.0"
   STORE_NAMESPACE = "account_security"
 
   def self.anonymized_user?(user)
@@ -60,6 +60,8 @@ after_initialize do
     app/models/account_security/notification_suppression.rb
     app/models/account_security/session_signature.rb
     app/models/account_security/browser_continuity.rb
+    app/models/account_security/scope_review.rb
+    app/models/account_security/evidence_exclusion.rb
     app/models/account_security/session_observation.rb
     app/models/account_security/account_correlation.rb
     app/models/account_security/correlation_review.rb
@@ -82,6 +84,8 @@ after_initialize do
     lib/account_security/session_signature_recorder.rb
     lib/account_security/identity_evidence.rb
     lib/account_security/impersonation_audit.rb
+    lib/account_security/suspension_registry.rb
+    lib/account_security/evidence_review.rb
     lib/account_security/network_intelligence.rb
     lib/account_security/feeds/privacy_networks.rb
     lib/account_security/browser_continuity_recorder.rb
@@ -90,6 +94,7 @@ after_initialize do
     lib/account_security/temporal_correlation_evidence.rb
     lib/account_security/scoring_calibration.rb
     lib/account_security/account_correlation_policy.rb
+    lib/account_security/network_preview.rb
     lib/account_security/correlation_reassessment.rb
     lib/account_security/account_correlation_service.rb
     lib/account_security/session_observation_recorder.rb
@@ -212,6 +217,7 @@ after_initialize do
         ::AccountSecurity::NotificationSuppression.where(user_id: user.id).delete_all
         ::AccountSecurity::NotificationSuppression.where(created_by_id: user.id).update_all(created_by_id: nil)
         ::AccountSecurity::SessionSignature.where(user_id: user.id).delete_all
+        ::AccountSecurity::ScopeReview.forget!(user)
         ::AccountSecurity::BrowserContinuity.where(user_id: user.id).delete_all
         ::AccountSecurity::SessionObservation.where(user_id: user.id).delete_all
         correlation_ids = ::AccountSecurity::AccountCorrelation.where(user_a_id: user.id).or(::AccountSecurity::AccountCorrelation.where(user_b_id: user.id)).pluck(:id)
@@ -238,6 +244,7 @@ after_initialize do
         # Correlation identifiers no longer serve a legitimate purpose once the
         # account itself is anonymized, regardless of whether core IP
         # anonymization was requested as part of the same operation.
+        ::AccountSecurity::ScopeReview.forget!(user)
         ::AccountSecurity::BrowserContinuity.where(user_id: user.id).delete_all
         ::AccountSecurity::SessionObservation.where(user_id: user.id).delete_all
         ::AccountSecurity::SessionSignature.where(user_id: user.id).delete_all
@@ -351,6 +358,14 @@ after_initialize do
     delete "/admin/plugins/account-security/events/:id/notification-suppression.json" => "account_security/admin#release_notification_suppression",
            defaults: { format: :json }, constraints: AdminConstraint.new
     post "/admin/plugins/account-security/lookup.json" => "account_security/admin#lookup",
+         defaults: { format: :json }, constraints: AdminConstraint.new
+    get "/admin/plugins/account-security/correlations/suspensions.json" => "account_security/admin#suspension_registry",
+         defaults: { format: :json }, constraints: AdminConstraint.new
+    put "/admin/plugins/account-security/correlations/suspensions.json" => "account_security/admin#update_suspension_registry",
+         defaults: { format: :json }, constraints: AdminConstraint.new
+    get "/admin/plugins/account-security/correlations/evidence.json" => "account_security/admin#evidence_review",
+         defaults: { format: :json }, constraints: AdminConstraint.new
+    put "/admin/plugins/account-security/correlations/evidence.json" => "account_security/admin#update_evidence_review",
          defaults: { format: :json }, constraints: AdminConstraint.new
     get "/admin/plugins/account-security/correlations/impersonation-audit.json" => "account_security/admin#impersonation_audit",
          defaults: { format: :json }, constraints: AdminConstraint.new

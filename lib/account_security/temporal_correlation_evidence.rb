@@ -132,7 +132,7 @@ module ::AccountSecurity
 
         if SiteSetting.account_security_session_observation_enabled
           return unless defined?(::AccountSecurity::SessionObservation)
-          sessions = SessionObservation.where(user_id: ids)
+          sessions = SessionObservation.for_correlation.where(user_id: ids)
             .where("observed_at >= ?", SESSION_OBSERVATION_EVIDENCE_HORIZON.ago)
           return if sessions.limit(MAX_SESSION_OBSERVATION_ROWS + 1).count > MAX_SESSION_OBSERVATION_ROWS
         end
@@ -849,7 +849,7 @@ module ::AccountSecurity
       session_history_truncated = false
       if defined?(::AccountSecurity::SessionObservation) && SiteSetting.account_security_session_observation_enabled
         rows =
-          SessionObservation
+          SessionObservation.for_correlation
             .where(user_id: user_ids)
             .where("observed_at >= ?", SESSION_OBSERVATION_EVIDENCE_HORIZON.ago)
             .order(observed_at: :desc, id: :desc)
@@ -886,7 +886,7 @@ module ::AccountSecurity
         sources << ::UserAuthTokenLog.where(user_id: ids, client_ip: ip, action: "generate", created_at: interval).select(:user_id)
       end
       if defined?(::AccountSecurity::SessionObservation) && SiteSetting.account_security_session_observation_enabled
-        sources << SessionObservation.where(user_id: ids, ip_address: ip, observed_at: interval)
+        sources << SessionObservation.for_correlation.where(user_id: ids, ip_address: ip, observed_at: interval)
           .where("observed_at >= ?", SESSION_OBSERVATION_EVIDENCE_HORIZON.ago).select(:user_id)
       end
       sql = sources.map { |relation| relation.reorder(nil).to_sql }.join(" UNION ")
@@ -935,7 +935,7 @@ module ::AccountSecurity
       if defined?(::AccountSecurity::SessionObservation) && SiteSetting.account_security_session_observation_enabled
         ids.sort.each do |user_id|
           rows =
-            SessionObservation
+            SessionObservation.for_correlation
               .where(user_id: user_id)
               .where("observed_at >= ?", SESSION_OBSERVATION_EVIDENCE_HORIZON.ago)
               .order(observed_at: :desc, id: :desc)

@@ -1,4 +1,8 @@
 plugins:
+  account_security_historical_corrections_enabled:
+    default: false
+    client: false
+
   account_security_enabled:
     default: false
     client: false

@@ -91,7 +91,7 @@ module ::AccountSecurity
     end
 
     def observation_due?(user_id:, browser_token_hash:, client_signature_hash:, observed_at:)
-      scope = SessionObservation.where(user_id: user_id.to_i)
+      scope = SessionObservation.for_correlation.where(user_id: user_id.to_i)
       latest =
         if browser_token_hash.present?
           scope.where(browser_token_hash: browser_token_hash).order(observed_at: :desc, id: :desc).first
@@ -110,7 +110,7 @@ module ::AccountSecurity
       # 24-hour heartbeat interval. A different/missing token never subtracts.
       if browser_token_hash.present?
         latest_for_browser =
-          SessionObservation
+          SessionObservation.for_correlation
             .where(browser_token_hash: browser_token_hash)
             .order(observed_at: :desc, id: :desc)
             .first
@@ -167,14 +167,14 @@ module ::AccountSecurity
 
       add_small_group_candidates!(
         candidates,
-        SessionObservation.where(browser_token_hash: browser_token_hash).where("observed_at >= ?", retention_cutoff),
+        SessionObservation.for_correlation.where(browser_token_hash: browser_token_hash).where("observed_at >= ?", retention_cutoff),
         user_id,
         2,
       ) if browser_token_hash.present?
 
       add_small_group_candidates!(
         candidates,
-        SessionObservation.where(client_signature_hash: client_signature_hash).where("observed_at >= ?", retention_cutoff),
+        SessionObservation.for_correlation.where(client_signature_hash: client_signature_hash).where("observed_at >= ?", retention_cutoff),
         user_id,
         3,
       ) if client_signature_hash.present?

@@ -85,6 +85,15 @@ module Jobs
         delete_in_batches(model.where.not(user_id: existing_user_ids))
       end
 
+      reviews = ::AccountSecurity::ScopeReview
+      delete_in_batches(reviews.where(user_id: anonymized_user_ids))
+      delete_in_batches(reviews.where.not(user_id: existing_user_ids))
+      delete_in_batches(reviews.where(primary_user_id: anonymized_user_ids))
+      delete_in_batches(reviews.where.not(primary_user_id: nil).where.not(primary_user_id: existing_user_ids))
+      [reviews, ::AccountSecurity::EvidenceExclusion].each do |model|
+        reassign_invalid_user_reference!(model, :actor_id, anonymized_user_ids, existing_user_ids)
+      end
+
       # State owned by a deleted account must not survive an upgrade from a
       # version where the destroy callback could be skipped.
       delete_in_batches(::AccountSecurity::UserNetwork.where.not(user_id: existing_user_ids))

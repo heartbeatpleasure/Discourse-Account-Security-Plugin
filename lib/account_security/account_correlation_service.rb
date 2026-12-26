@@ -472,8 +472,8 @@ module ::AccountSecurity
       cutoff = SessionSignatureRecorder.retention_cutoff
       a = Set.new(UserNetwork.where(user_id: user_a_id).where("last_seen_at >= ?", cutoff).pluck(:network_key).map(&:to_s))
       b = Set.new(UserNetwork.where(user_id: user_b_id).where("last_seen_at >= ?", cutoff).pluck(:network_key).map(&:to_s))
-      a.merge(SessionSignature.where(user_id: user_a_id).where("last_seen_at >= ?", cutoff).pluck(:network_key).map(&:to_s))
-      b.merge(SessionSignature.where(user_id: user_b_id).where("last_seen_at >= ?", cutoff).pluck(:network_key).map(&:to_s))
+      a.merge(SessionSignature.for_correlation.where(user_id: user_a_id).where("last_seen_at >= ?", cutoff).pluck(:network_key).map(&:to_s))
+      b.merge(SessionSignature.for_correlation.where(user_id: user_b_id).where("last_seen_at >= ?", cutoff).pluck(:network_key).map(&:to_s))
       (a & b).to_a.sort
     end
 
@@ -492,7 +492,7 @@ module ::AccountSecurity
 
       cutoff = SessionSignatureRecorder.retention_cutoff
       rows_a =
-        SessionSignature
+        SessionSignature.for_correlation
           .where(user_id: user_a_id, network_key: allowed_networks)
           .where("last_seen_at >= ?", cutoff)
           .pluck(:network_key, :signature_hash, :first_seen_at, :last_seen_at, :observation_count)
@@ -500,7 +500,7 @@ module ::AccountSecurity
       return empty if rows_a.empty?
 
       rows_b =
-        SessionSignature
+        SessionSignature.for_correlation
           .where(user_id: user_b_id, network_key: allowed_networks)
           .where("last_seen_at >= ?", cutoff)
           .pluck(:network_key, :signature_hash, :first_seen_at, :last_seen_at, :observation_count)
@@ -531,7 +531,7 @@ module ::AccountSecurity
       end
 
       shared_client_signatures = shared.map { |_network, signature| signature.to_s }.uniq
-      client_user_counts = SessionSignature
+      client_user_counts = SessionSignature.for_correlation
         .where(signature_hash: shared_client_signatures)
         .where("last_seen_at >= ?", cutoff)
         .group(:signature_hash)
@@ -556,7 +556,7 @@ module ::AccountSecurity
       cutoff = SessionSignatureRecorder.retention_cutoff
       scope = AccountSecurity.eligible_correlation_users.select(:id)
       ids = UserNetwork.where(network_key: network, user_id: scope).where("last_seen_at >= ?", cutoff).distinct.pluck(:user_id)
-      ids |= SessionSignature.where(network_key: network, user_id: scope).where("last_seen_at >= ?", cutoff).distinct.pluck(:user_id)
+      ids |= SessionSignature.for_correlation.where(network_key: network, user_id: scope).where("last_seen_at >= ?", cutoff).distinct.pluck(:user_id)
       ids.length
     end
 
@@ -578,7 +578,7 @@ module ::AccountSecurity
 
       if session_signature
         small_group_user_ids(
-          SessionSignature.where(
+          SessionSignature.for_correlation.where(
             network_key: session_signature.network_key,
             signature_hash: session_signature.signature_hash,
           ),

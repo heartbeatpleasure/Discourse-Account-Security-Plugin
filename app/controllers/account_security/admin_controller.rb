@@ -257,6 +257,31 @@ module ::AccountSecurity
       render_json_dump(success: true)
     end
 
+    def suspension_registry
+      check_investigation!("suspensions")
+      render_json_dump(SuspensionRegistry.page(params[:q].to_s.first(100), positive_integer_value(params[:before_id])))
+    end
+
+    def update_suspension_registry
+      check_investigation!("suspensions-save")
+      require_confirmation!
+      render_json_dump(SuspensionRegistry.save!(current_user, params))
+    end
+
+    def evidence_review
+      check_investigation!("evidence")
+      render_json_dump(EvidenceReview.page(positive_integer_value(params[:event_id]), positive_integer_value(params[:before_id])))
+    end
+
+    def update_evidence_review
+      check_investigation!("evidence-save")
+      require_confirmation!
+      EvidenceReview.change!(current_user, positive_integer_value(params[:observation_id]),
+                             positive_integer_value(params[:event_id]), params[:operation],
+                             positive_integer_value(params[:exclusion_id]))
+      render_json_dump(success: true)
+    end
+
     def impersonation_audit
       rate_limit!("impersonation-audit", 10)
       raise Discourse::InvalidAccess unless SiteSetting.account_security_account_correlation_enabled
@@ -493,6 +518,7 @@ module ::AccountSecurity
           .limit(limit)
           .to_a
 
+      simulation = NetworkPreview.new(items) if params[:network_preview].to_s == "true"
       current_distribution = Hash.new(0)
       preview_distribution = Hash.new(0)
       review_matrix = Hash.new { |hash, status| hash[status] = Hash.new(0) }
@@ -503,7 +529,11 @@ module ::AccountSecurity
 
       items.each do |item|
         evidence = item.evidence.is_a?(Hash) ? item.evidence : {}
-        preview_result = AccountCorrelationPolicy.score_with_breakdown(evidence, profile: profile)
+        if simulation
+          preview_result, evidence = simulation.evaluate(evidence, profile, item.status)
+        else
+          preview_result = AccountCorrelationPolicy.score_with_breakdown(evidence, profile: profile)
+        end
         preview_score = preview_result[:score]
         preview_confidence = AccountCorrelationPolicy.confidence(preview_score, profile: profile)
         current_confidence = AccountCorrelation::CONFIDENCES.include?(item.confidence.to_s) ? item.confidence.to_s : "weak"
@@ -513,7 +543,11 @@ module ::AccountSecurity
         delta = preview_score.to_i - item.score.to_i
         changed_count += 1 unless delta.zero?
         confidence_changed_count += 1 if current_confidence != preview_confidence
-        context_only = AccountCorrelationPolicy.context_only?(evidence, profile: profile)
+        context_only = if simulation
+          evidence["shared_exact_ip_count"].to_i.positive? && preview_score.zero?
+        else
+          AccountCorrelationPolicy.context_only?(evidence, profile: profile)
+        end
         context_only_count += 1 if context_only
 
         if !delta.zero? || current_confidence != preview_confidence
@@ -535,6 +569,7 @@ module ::AccountSecurity
 
       render_json_dump(
         preview_only: true,
+        network_preview: simulation&.stats,
         profile: profile,
         processed: items.length,
         total: total,
@@ -756,6 +791,14 @@ module ::AccountSecurity
 
     def rate_limit!(suffix, limit = ADMIN_LIMIT, period = 1.minute)
       RateLimiter.new(current_user, "account-security-admin-#{suffix}", limit, period).performed!
+    end
+
+    def check_investigation!(key)
+      unless current_user&.admin? && !IdentityEvidence.impersonating?(current_user) &&
+             SiteSetting.account_security_enabled && SiteSetting.account_security_account_correlation_enabled
+        raise Discourse::InvalidAccess
+      end
+      rate_limit!(key, 20)
     end
 
     def require_confirmation!

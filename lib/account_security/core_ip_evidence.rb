@@ -247,7 +247,7 @@ module ::AccountSecurity
 
       if defined?(::AccountSecurity::SessionObservation) && SiteSetting.account_security_session_observation_enabled
         rows =
-          SessionObservation
+          SessionObservation.for_correlation
             .where(user_id: user_ids)
             .where("observed_at >= ?", session_observation_cutoff)
             .group(:user_id, :ip_address)
@@ -287,7 +287,7 @@ module ::AccountSecurity
       if defined?(::AccountSecurity::SessionObservation) && SiteSetting.account_security_session_observation_enabled
         append_ids!(
           ids,
-          SessionObservation.where(ip_address: ip, user_id: eligible_ids).where("observed_at >= ?", session_observation_cutoff),
+          SessionObservation.for_correlation.where(ip_address: ip, user_id: eligible_ids).where("observed_at >= ?", session_observation_cutoff),
           :user_id,
           max_group_users,
         )
@@ -355,7 +355,7 @@ module ::AccountSecurity
       end
 
       if defined?(::AccountSecurity::SessionObservation) && SiteSetting.account_security_session_observation_enabled
-        SessionObservation
+        SessionObservation.for_correlation
           .where(user_id: user_id)
           .where("observed_at >= ?", session_observation_cutoff)
           .distinct
@@ -436,7 +436,7 @@ module ::AccountSecurity
       if defined?(::AccountSecurity::SessionObservation) && SiteSetting.account_security_session_observation_enabled
         append_ids!(
           ids,
-          SessionObservation.where(ip_address: ip, user_id: eligible_ids).where("observed_at >= ?", session_observation_cutoff),
+          SessionObservation.for_correlation.where(ip_address: ip, user_id: eligible_ids).where("observed_at >= ?", session_observation_cutoff),
           :user_id,
           nil,
         )

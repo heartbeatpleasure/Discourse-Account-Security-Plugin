@@ -6,6 +6,10 @@ module ::AccountSecurity
 
     belongs_to :user
 
+    def self.for_correlation
+      where.not(id: EvidenceExclusion.select(:observation_id))
+    end
+
     validates :ip_address, :observed_at, presence: true
     validates :browser_token_hash,
               format: { with: /\A[0-9a-f]{64}\z/ },

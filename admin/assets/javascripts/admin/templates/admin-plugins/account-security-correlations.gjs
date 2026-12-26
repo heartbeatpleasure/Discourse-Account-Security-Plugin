@@ -1,5 +1,6 @@
 import { fn } from "@ember/helper";
 import { on } from "@ember/modifier";
+import AccountSecurityInvestigations from "../../components/account-security-investigations";
 import RouteTemplate from "ember-route-template";
 import AccountSecurityNetwork from "../../components/account-security-network";
 import { eq } from "discourse/truth-helpers";
@@ -1018,6 +1019,24 @@ export default RouteTemplate(
         container-type: inline-size;
         --as-input-height: 2.5rem;
       }
+      .as-investigate { container-type: inline-size; margin-block: .7rem; overflow-wrap: anywhere; }
+      .as-investigate > summary { cursor: pointer; color: var(--tertiary); font-weight: 600; }
+      .as-correlation .as-investigate p { margin-block: .75rem; }
+      .as-investigate-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-block: .8rem; }
+      .as-investigate-actions input[type=search] { flex: 1 1 16rem; min-width: 0; }
+      .as-investigate-actions :is(.btn,input[type=search]), .as-investigate-edit select {
+        height: 2.6rem; min-height: 2.6rem; box-sizing: border-box; margin: 0; max-width: 100%;
+      }
+      .as-investigate-item, .as-investigate-edit {
+        display: grid; align-items: center; gap: .7rem; padding-block: .8rem;
+        border-top: 1px solid var(--primary-low); grid-template-columns: minmax(0,1fr);
+      }
+      .as-investigate-edit { grid-column: 1/-1; }
+      .as-investigate-edit :is(select,textarea) { width: 100%; max-width: 100%; margin: 0; }
+      .as-investigate-item small { display: block; color: var(--primary-high); }
+      @container (min-width: 42rem) {
+        .as-investigate-item { grid-template-columns: minmax(0,2fr) minmax(0,1fr) auto; }
+      }
       .as-investigation-links { float: inline-end; margin-inline-start: .8rem; }
       .as-investigation-links a { font-size: var(--font-down-1); }
       .as-investigation-links .as-correlation__warning { display: block; margin-bottom: .4rem; }
@@ -1277,6 +1296,11 @@ export default RouteTemplate(
                 {{/each}}
               </div>
 
+              <label>
+                <input type="checkbox" checked={{@controller.networkPreview}} disabled={{@controller.calibrationSaving}} {{on "change" @controller.toggleNetworkPreview}} />
+                {{i18n "admin.account_security.correlations.investigate.simulate"}}
+              </label>
+              <p class="as-correlation__muted">{{i18n "admin.account_security.correlations.investigate.model"}}</p>
               <div class="as-correlation__calibration-toolbar">
                 <div class="as-correlation__field as-correlation__calibration-limit">
                   <label>{{i18n "admin.account_security.correlations.calibration.preview_rows"}}</label>
@@ -1305,6 +1329,14 @@ export default RouteTemplate(
                     <div class="as-correlation__compact-item"><div class="as-correlation__label">{{i18n "admin.account_security.correlations.calibration.confidence_changed"}}</div><div class="as-correlation__value">{{@controller.calibrationPreview.confidence_changed_count}}</div></div>
                     <div class="as-correlation__compact-item"><div class="as-correlation__label">{{i18n "admin.account_security.correlations.calibration.context_only"}}</div><div class="as-correlation__value">{{@controller.calibrationPreview.context_only_count}}</div></div>
                   </div>
+                  {{#if @controller.calibrationPreview.network_preview}}
+                    {{#let @controller.calibrationPreview.network_preview as |sim|}}
+                    <p>{{i18n "admin.account_security.correlations.investigate.sources"}}
+                      {{#each sim.sources as |source|}}<strong>{{source}} </strong>{{else}}—{{/each}}
+                    </p>
+                    <p>{{i18n "admin.account_security.correlations.investigate.impact" matches=sim.matched lower=sim.reduced lost=sim.lost_strong confirmed=sim.confirmed_lower conflicts=sim.conflicts incomplete=sim.incomplete}}</p>
+                    {{/let}}
+                  {{/if}}
                   {{#if @controller.calibrationPreview.truncated}}
                     <div class="as-correlation__notice" style="margin-top: .65rem;">{{i18n "admin.account_security.correlations.calibration.preview_truncated" limit=@controller.calibrationPreview.limit total=@controller.calibrationPreview.total}}</div>
                   {{/if}}
@@ -1381,6 +1413,13 @@ export default RouteTemplate(
         {{/if}}
       </section>
 
+      {{#if @controller.data.enabled}}
+        <section class="as-correlation__panel">
+          <AccountSecurityInvestigations @registry={{true}} />
+          <AccountSecurityInvestigations />
+        </section>
+      {{/if}}
+
       <section class="as-correlation__panel as-investigation">
         <div class="as-investigation-links">
           {{#if @controller.data.feedWarning}}<span class="as-correlation__warning">{{i18n "admin.account_security.correlations.intel.warning"}}</span>{{/if}}
@@ -1414,6 +1453,9 @@ export default RouteTemplate(
                   <button type="button" class="btn btn-small" {{on "click" (fn @controller.auditPairs row.target)}}>{{i18n "admin.account_security.correlations.intel.pairs"}}</button>
                 {{/if}}
               </div>
+              {{#if row.browser_matches}}
+                <AccountSecurityInvestigations @eventId={{row.id}} />
+              {{/if}}
             {{/each}}
             {{#if @controller.audit.next_id}}
               <button type="button" class="btn btn-small" disabled={{@controller.auditBusy}} {{on "click" (fn @controller.loadAudit @controller.audit.next_id)}}>{{i18n "admin.account_security.correlations.intel.older"}}</button>

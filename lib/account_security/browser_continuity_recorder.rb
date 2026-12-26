@@ -124,7 +124,7 @@ module ::AccountSecurity
 
       cutoff = retention_cutoff
       rows_a =
-        BrowserContinuity
+        BrowserContinuity.for_correlation
           .where(user_id: user_a_id)
           .where("last_seen_at >= ?", cutoff)
           .pluck(:token_hash, :first_seen_at, :last_seen_at, :observation_count)
@@ -132,7 +132,7 @@ module ::AccountSecurity
       return empty if rows_a.empty?
 
       rows_b =
-        BrowserContinuity
+        BrowserContinuity.for_correlation
           .where(user_id: user_b_id, token_hash: rows_a.keys)
           .where("last_seen_at >= ?", cutoff)
           .pluck(:token_hash, :first_seen_at, :last_seen_at, :observation_count)
@@ -141,7 +141,7 @@ module ::AccountSecurity
       return empty if shared.empty?
 
       max_users =
-        BrowserContinuity
+        BrowserContinuity.for_correlation
           .where(token_hash: shared)
           .where("last_seen_at >= ?", cutoff)
           .group(:token_hash)
@@ -191,7 +191,7 @@ module ::AccountSecurity
       return empty if tokens.empty?
 
       rows =
-        SessionObservation
+        SessionObservation.for_correlation
           .where(browser_token_hash: tokens)
           .where("observed_at >= ?", retention_cutoff)
           .order(:browser_token_hash, :observed_at, :id)
@@ -299,7 +299,7 @@ module ::AccountSecurity
     def recalculate_related_pairs!(user_id, token_hash, observed_at)
       cutoff = retention_cutoff
       ids =
-        BrowserContinuity
+        BrowserContinuity.for_correlation
           .where(token_hash: token_hash)
           .where("last_seen_at >= ?", cutoff)
           .where.not(user_id: user_id)

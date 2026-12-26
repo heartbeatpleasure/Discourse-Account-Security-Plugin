@@ -36,7 +36,15 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
   @tracked calibrationSaving = false;
   @tracked calibrationData;
   @tracked calibrationFields = [];
+  @tracked networkPreview = false;
   @tracked calibrationPreview;
+
+  @action
+  toggleNetworkPreview(event) {
+    this.networkPreview = event.target.checked;
+    this.calibrationPreview = undefined;
+  }
+
   @tracked calibrationPreviewLimit = 2000;
 
   _scanPollTimer = null;
@@ -73,6 +81,7 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
     this.calibrationData = undefined;
     this.calibrationFields = [];
     this.calibrationPreview = undefined;
+    this.networkPreview = false;
     this.calibrationPreviewLimit = 2000;
   }
 
@@ -1164,6 +1173,7 @@ export default class AdminPluginsAccountSecurityCorrelationsController extends C
           type: "POST",
           data: {
             profile: this.calibrationProfile(),
+            network_preview: this.networkPreview,
             limit: this.calibrationPreviewLimit,
           },
         }

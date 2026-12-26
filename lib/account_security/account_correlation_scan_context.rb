@@ -187,7 +187,7 @@ module ::AccountSecurity
     end
 
     def load_signatures!
-      SessionSignature
+      SessionSignature.for_correlation
         .where(user_id: eligible_user_ids_scope)
         .where("last_seen_at >= ?", @cutoff)
         .pluck(:user_id, :network_key, :signature_hash, :first_seen_at, :last_seen_at, :observation_count)
@@ -217,7 +217,7 @@ module ::AccountSecurity
     end
 
     def load_browser_continuity!
-      BrowserContinuity
+      BrowserContinuity.for_correlation
         .where(user_id: eligible_user_ids_scope)
         .where("last_seen_at >= ?", BrowserContinuityRecorder.retention_cutoff)
         .pluck(:user_id, :token_hash, :first_seen_at, :last_seen_at, :observation_count)
@@ -251,7 +251,7 @@ module ::AccountSecurity
       return if shared_tokens.empty?
 
       rows =
-        SessionObservation
+        SessionObservation.for_correlation
           .where(browser_token_hash: shared_tokens)
           .where("observed_at >= ?", BrowserContinuityRecorder.retention_cutoff)
           .order(:browser_token_hash, :observed_at, :id)

@@ -5,6 +5,8 @@ module ::AccountSecurity
     module_function
 
     ALLOWED_ACTIONS = %w[
+      suspension_scope_reviewed
+      evidence_reviewed
       event_review_changed
       event_refreshed
       user_note_added
@@ -27,6 +29,8 @@ module ::AccountSecurity
     ].freeze
 
     SAFE_DETAIL_KEYS = %i[
+      review_id
+      observation_id
       event_id
       status
       classification_id
