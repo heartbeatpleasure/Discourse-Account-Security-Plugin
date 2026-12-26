@@ -1,5 +1,8 @@
 en:
   site_settings:
+    account_security_evasion_hints_enabled: "Show possible suspension evasion to admins on staff user details and pending signup reviews. Requires session observations, an explicit all-account restriction and current network lists. No effect on approval."
+    account_security_evasion_moderator_hints_enabled: "Also show the limited hint to moderators on these staff screens. No pair link, matching username, score or underlying evidence is shared."
+    account_security_evasion_signup_network_hints: "Optional extra referral for unapproved accounts with a recent, repeatedly observed registration IP shared with one restricted account. This is a network-only lead and never triggers a notification."
     account_security_evasion_enabled: "Enable the admin review queue for possible suspension evasion using existing account pairs. No automatic sanctions."
     account_security_evasion_notifications_enabled: "Send at most one private alert per pair and suspension period for qualifying new sessions. Requires staff notifications, session and browser evidence, fresh network lists and explicitly selected admin groups."
     account_security_evasion_admin_groups: "Only groups containing active administrators. Empty or invalid selections prevent delivery. Recipients are resolved individually."

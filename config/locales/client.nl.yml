@@ -132,6 +132,14 @@ nl:
           create_notification_suppression: "Notificaties onderdrukken"
           release_notification_suppression: "Onderdrukking verwijderen"
           notification_suppression_unavailable: "Notificatieonderdrukking vereist een event dat aan een gebruiker en familiarity network is gekoppeld."
+        staff_hint:
+          label: "Accountbeoordeling"
+          network_title: "Extra controle bij aanmelding"
+          network_body: "Het registratienetwerk komt overeen met dat van een geschorst account. Mensen kunnen een netwerk delen. Dit alleen is onvoldoende om de aanmelding af te wijzen."
+          strong_title: "Mogelijke schorsingsomzeiling"
+          strong_body: "Browser- en netwerkactiviteit vertonen zeer sterke overlap met een geschorst account. Een gedeeld apparaat is mogelijk. Identiteit en opzet staan niet vast."
+          refer: "Vraag een beheerder om controle voordat je op grond van deze informatie handelt."
+          inspect: "Controleer het accountpaar en de reikwijdte van de schorsing"
         evasion:
           title: "Mogelijke schorsingsomzeiling"
           description: "Beoordeel nieuwe accounts en latere activiteit bij actieve schorsingen."

@@ -225,6 +225,24 @@ plugins:
     depends_on:
       - account_security_account_correlation_enabled
 
+  account_security_evasion_hints_enabled:
+    default: false
+    client: false
+    depends_on:
+      - account_security_evasion_enabled
+
+  account_security_evasion_moderator_hints_enabled:
+    default: false
+    client: false
+    depends_on:
+      - account_security_evasion_hints_enabled
+
+  account_security_evasion_signup_network_hints:
+    default: false
+    client: false
+    depends_on:
+      - account_security_evasion_hints_enabled
+
   account_security_evasion_notifications_enabled:
     default: false
     client: false

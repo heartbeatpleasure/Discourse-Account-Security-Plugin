@@ -1,5 +1,8 @@
 nl:
   site_settings:
+    account_security_evasion_hints_enabled: "Toon admins een aanwijzing op de gebruikersbeheerpagina en bij openstaande aanmeldingen. Vereist sessiemetingen, een expliciete beperking voor alle accounts en actuele netwerklijsten. Heeft geen invloed op goedkeuring."
+    account_security_evasion_moderator_hints_enabled: "Toon ook moderators op deze beheerschermen een beperkte aanwijzing. Zij ontvangen geen paarlink, gekoppelde gebruikersnaam, score of onderliggende gegevens."
+    account_security_evasion_signup_network_hints: "Optioneel verzoek om extra controle bij nog niet goedgekeurde accounts met een registratie-IP dat recent herhaaldelijk bij één geschorst account is gezien. Alleen netwerkoverlap. Deze aanwijzing verstuurt nooit een melding."
     account_security_evasion_enabled: "Activeer de adminwerklijst voor mogelijke schorsingsomzeiling op basis van bestaande accountparen. Geen automatische sancties."
     account_security_evasion_notifications_enabled: "Stuur hoogstens één privémelding per paar en schorsingsperiode bij kwalificerende nieuwe sessies. Vereist staffmeldingen, sessie- en browserbewijs, actuele netwerklijsten en expliciet gekozen admingroepen."
     account_security_evasion_admin_groups: "Alleen groepen met actieve beheerders. Bij een lege of ongeldige selectie wordt niets verzonden. Ontvangers worden individueel bepaald."

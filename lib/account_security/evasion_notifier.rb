@@ -102,6 +102,10 @@ module ::AccountSecurity
         .where("observed_at < ?", source.suspended_at)
       first, last = prior.pick(Arel.sql("MIN(observed_at)"), Arel.sql("MAX(observed_at)"))
       return false unless first && last && last - first >= 24.hours
+      clear_network?(ip)
+    end
+
+    def clear_network?(ip)
       context = CoreIpEvidence.context_for(ip)
       return false unless context[:public] && !context[:trusted] && context[:network_kind].blank? &&
         !context[:tor] && !context[:hosting] && !context[:mobile]

@@ -1,0 +1,21 @@
+.as-staff-hint {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.3rem;
+  margin-block: 0.75rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--primary-low);
+  border-inline-start: 0.25rem solid var(--tertiary);
+  border-radius: 0.45rem;
+  background: var(--tertiary-very-low);
+  color: var(--primary);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: normal;
+
+  a {
+    justify-self: start;
+    text-decoration: underline;
+  }
+}

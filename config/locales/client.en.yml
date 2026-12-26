@@ -132,6 +132,14 @@ en:
           create_notification_suppression: "Suppress notifications"
           release_notification_suppression: "Remove suppression"
           notification_suppression_unavailable: "Notification suppression requires an event linked to a user and a familiarity network."
+        staff_hint:
+          label: "Account review"
+          network_title: "Additional signup check"
+          network_body: "The registration network overlaps with a suspended account. People can share a network. This alone is insufficient to reject the signup."
+          strong_title: "Possible suspension evasion"
+          strong_body: "Browser and network activity show very strong overlap with a suspended account. A shared device is possible. Identity and intent remain uncertain."
+          refer: "Ask an administrator to review before acting on this information."
+          inspect: "Check the account pair and suspension scope"
         evasion:
           title: "Possible ban evasion"
           description: "Review new accounts and later activity linked to active suspensions."

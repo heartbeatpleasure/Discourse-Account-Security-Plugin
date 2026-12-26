@@ -2,15 +2,16 @@
 
 # name: Discourse-Account-Security-Plugin
 # about: Adds provider-neutral account security intelligence and abuse-risk monitoring to Discourse.
-# version: 0.36.0
+# version: 0.37.0
 # authors: Chris
 
 add_admin_route "admin.account_security.title", "accountSecurity"
 enabled_site_setting :account_security_enabled
+register_asset "stylesheets/common/account-security-staff-hint.scss"
 
 module ::AccountSecurity
   PLUGIN_NAME = "Discourse-Account-Security-Plugin"
-  PLUGIN_VERSION = "0.36.0"
+  PLUGIN_VERSION = "0.37.0"
   STORE_NAMESPACE = "account_security"
 
   def self.anonymized_user?(user)
@@ -87,6 +88,7 @@ after_initialize do
     lib/account_security/impersonation_audit.rb
     lib/account_security/evasion_detection.rb
     lib/account_security/evasion_notifier.rb
+    lib/account_security/evasion_hint.rb
     lib/account_security/suspension_registry.rb
     lib/account_security/evidence_review.rb
     lib/account_security/network_intelligence.rb
@@ -136,6 +138,21 @@ after_initialize do
     app/jobs/scheduled/account_security_cleanup.rb
     app/services/problem_check/account_security_operational_health.rb
   ].each { |path| require_relative path }
+
+  # Only staff surfaces receive a hint. Never attach it to the common
+  # UserSerializer, public profiles, cards, directory or the current user.
+  %i[admin_detailed_user reviewable_user].each do |surface|
+    add_to_serializer(
+      surface,
+      :account_security_evasion_hint,
+      include_condition: -> {
+        scope.respond_to?(:user) && ::AccountSecurity::EvasionHint.allowed?(scope.user)
+      },
+    ) do
+      # An explicit null clears earlier hints in reused staff-side models.
+      ::AccountSecurity::EvasionHint.for_staff(scope.user, object, approval: surface == :reviewable_user)
+    end
+  end
 
   register_problem_check ProblemCheck::AccountSecurityOperationalHealth
 
