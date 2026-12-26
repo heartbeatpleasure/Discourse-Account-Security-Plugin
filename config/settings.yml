@@ -219,6 +219,26 @@ plugins:
     default: false
     client: false
 
+  account_security_evasion_enabled:
+    default: false
+    client: false
+    depends_on:
+      - account_security_account_correlation_enabled
+
+  account_security_evasion_notifications_enabled:
+    default: false
+    client: false
+    depends_on:
+      - account_security_evasion_enabled
+      - account_security_staff_notifications_enabled
+
+  account_security_evasion_admin_groups:
+    default: ""
+    type: group_list
+    list_type: compact
+    allow_any: false
+    client: false
+
   account_security_correlation_notifications_enabled:
     default: false
     client: false

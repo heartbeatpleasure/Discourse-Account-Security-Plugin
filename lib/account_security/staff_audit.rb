@@ -5,6 +5,7 @@ module ::AccountSecurity
     module_function
 
     ALLOWED_ACTIONS = %w[
+      evasion_reviewed
       suspension_scope_reviewed
       evidence_reviewed
       event_review_changed

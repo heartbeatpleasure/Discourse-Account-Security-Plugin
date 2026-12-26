@@ -90,7 +90,7 @@ module Jobs
       delete_in_batches(reviews.where.not(user_id: existing_user_ids))
       delete_in_batches(reviews.where(primary_user_id: anonymized_user_ids))
       delete_in_batches(reviews.where.not(primary_user_id: nil).where.not(primary_user_id: existing_user_ids))
-      [reviews, ::AccountSecurity::EvidenceExclusion].each do |model|
+      [reviews, ::AccountSecurity::EvidenceExclusion, ::AccountSecurity::EvasionReview].each do |model|
         reassign_invalid_user_reference!(model, :actor_id, anonymized_user_ids, existing_user_ids)
       end
 

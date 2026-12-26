@@ -11,6 +11,7 @@ module ::AccountSecurity
     def self.forget!(user)
       where(user_id: user.id).or(where(primary_user_id: user.id)).delete_all
       where(actor_id: user.id).update_all(actor_id: Discourse::SYSTEM_USER_ID)
+      EvasionReview.where(actor_id: user.id).update_all(actor_id: Discourse::SYSTEM_USER_ID)
       EvidenceExclusion.where(actor_id: user.id).update_all(actor_id: Discourse::SYSTEM_USER_ID)
     end
   end

@@ -2,7 +2,7 @@
 
 # name: Discourse-Account-Security-Plugin
 # about: Adds provider-neutral account security intelligence and abuse-risk monitoring to Discourse.
-# version: 0.35.0
+# version: 0.36.0
 # authors: Chris
 
 add_admin_route "admin.account_security.title", "accountSecurity"
@@ -10,7 +10,7 @@ enabled_site_setting :account_security_enabled
 
 module ::AccountSecurity
   PLUGIN_NAME = "Discourse-Account-Security-Plugin"
-  PLUGIN_VERSION = "0.35.0"
+  PLUGIN_VERSION = "0.36.0"
   STORE_NAMESPACE = "account_security"
 
   def self.anonymized_user?(user)
@@ -60,6 +60,7 @@ after_initialize do
     app/models/account_security/notification_suppression.rb
     app/models/account_security/session_signature.rb
     app/models/account_security/browser_continuity.rb
+    app/models/account_security/evasion_review.rb
     app/models/account_security/scope_review.rb
     app/models/account_security/evidence_exclusion.rb
     app/models/account_security/session_observation.rb
@@ -84,6 +85,8 @@ after_initialize do
     lib/account_security/session_signature_recorder.rb
     lib/account_security/identity_evidence.rb
     lib/account_security/impersonation_audit.rb
+    lib/account_security/evasion_detection.rb
+    lib/account_security/evasion_notifier.rb
     lib/account_security/suspension_registry.rb
     lib/account_security/evidence_review.rb
     lib/account_security/network_intelligence.rb
@@ -123,6 +126,7 @@ after_initialize do
     app/jobs/regular/account_security_process_auth_abuse_cluster.rb
     app/jobs/regular/account_security_rebuild_correlations.rb
     app/jobs/regular/account_security_record_browser_continuity.rb
+    app/jobs/regular/account_security_check_evasion.rb
     app/jobs/regular/account_security_record_session_observation.rb
     app/jobs/scheduled/account_security_auto_correlation_scan.rb
     app/jobs/scheduled/account_security_sync_tor_exit_list.rb
@@ -327,6 +331,7 @@ after_initialize do
       account-security
       account-security-events
       account-security-intelligence
+      account-security-evasion
       account-security-correlations
       account-security-trusted-networks
       account-security-health
@@ -359,6 +364,10 @@ after_initialize do
            defaults: { format: :json }, constraints: AdminConstraint.new
     post "/admin/plugins/account-security/lookup.json" => "account_security/admin#lookup",
          defaults: { format: :json }, constraints: AdminConstraint.new
+    get "/admin/plugins/account-security/evasion.json" => "account_security/admin#evasion",
+        defaults: { format: :json }, constraints: AdminConstraint.new
+    put "/admin/plugins/account-security/evasion.json" => "account_security/admin#update_evasion",
+        defaults: { format: :json }, constraints: AdminConstraint.new
     get "/admin/plugins/account-security/correlations/suspensions.json" => "account_security/admin#suspension_registry",
          defaults: { format: :json }, constraints: AdminConstraint.new
     put "/admin/plugins/account-security/correlations/suspensions.json" => "account_security/admin#update_suspension_registry",

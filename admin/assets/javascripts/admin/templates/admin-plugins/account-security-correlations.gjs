@@ -10,6 +10,7 @@ import getURL from "discourse/lib/get-url";
 import dIcon from "discourse/ui-kit/helpers/d-icon";
 import { i18n } from "discourse-i18n";
 
+const evasionUrl = getURL("/admin/plugins/account-security-evasion");
 const healthUrl = getURL("/admin/plugins/account-security-health");
 const overviewUrl = getURL("/admin/plugins/account-security");
 const settingsUrl = getURL(
@@ -1415,6 +1416,7 @@ export default RouteTemplate(
 
       {{#if @controller.data.enabled}}
         <section class="as-correlation__panel">
+          <a href={{evasionUrl}}>{{i18n "admin.account_security.evasion.title"}}</a>
           <AccountSecurityInvestigations @registry={{true}} />
           <AccountSecurityInvestigations />
         </section>

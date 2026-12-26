@@ -1,5 +1,8 @@
 nl:
   site_settings:
+    account_security_evasion_enabled: "Activeer de adminwerklijst voor mogelijke schorsingsomzeiling op basis van bestaande accountparen. Geen automatische sancties."
+    account_security_evasion_notifications_enabled: "Stuur hoogstens één privémelding per paar en schorsingsperiode bij kwalificerende nieuwe sessies. Vereist staffmeldingen, sessie- en browserbewijs, actuele netwerklijsten en expliciet gekozen admingroepen."
+    account_security_evasion_admin_groups: "Alleen groepen met actieve beheerders. Bij een lege of ongeldige selectie wordt niets verzonden. Ontvangers worden individueel bepaald."
     account_security_historical_corrections_enabled: "Sta beheerders toe individuele sessiemetingen uit te sluiten bij een overeenkomende impersonatieperiode en browser. Uitschakelen voorkomt nieuwe uitsluitingen. Herstel bestaande uitsluitingen afzonderlijk en scan opnieuw."
     account_security_network_intelligence_enabled: "Toon actuele netwerklabels in Account Correlation. Alleen openbare netwerklijsten worden gedownload. Dit onderdeel stuurt geen IP-adressen van leden naar de lijstaanbieders en wijzigt geen scores."
     account_security_vpn_feed_enabled: "Download de specifieke X4BNet VPN-lijsten voor IPv4 en IPv6 van GitHub voor lokale vergelijking. Een vermelding is alleen een aanwijzing."
@@ -76,6 +79,9 @@ nl:
   account_security:
     user_note: "Account Security event #%{event_id}: %{event_type} is geëscaleerd voor staffbeoordeling met ernst %{severity}. Dit securitysignaal stelt op zichzelf geen misbruik door het account vast."
     correlation_duplicate_user_note: "Account Security-correlatie #%{correlation_id} is handmatig door staff geclassificeerd als bevestigd dubbel account. Staff heeft @%{primary_username} geselecteerd als het te behouden account. Deze interne notitie legt alleen de staffbeslissing vast; Account Security heeft dit account niet automatisch geschorst, gedeactiveerd, samengevoegd of verwijderd."
+    evasion_notice:
+      title: "Mogelijke schorsingsomzeiling · Paar %{id}"
+      body: "Een nieuw account vertoont zeer sterke overlap met een geschorst account. Dit is een aanwijzing voor handmatige beoordeling. Identiteit en opzet staan niet vast. Controleer de reikwijdte van de schorsing, gedeelde apparaten en andere verklaringen voordat je ingrijpt. Deze melding heeft geen beperking opgelegd. [Bekijk het accountpaar](%{url})"
     correlation_notification:
       title: "Account Security: %{confidence} accountcorrelatie"
       unknown_user: "Onbekend account"

@@ -257,6 +257,21 @@ module ::AccountSecurity
       render_json_dump(success: true)
     end
 
+    def evasion
+      raise Discourse::InvalidAccess unless current_user&.admin? && !IdentityEvidence.impersonating?(current_user)
+      return render_json_dump(enabled: false) unless EvasionDetection.enabled?
+      check_investigation!("evasion")
+      render_json_dump(EvasionDetection.page(params))
+    end
+
+    def update_evasion
+      check_investigation!("evasion-save")
+      raise Discourse::InvalidAccess unless EvasionDetection.enabled?
+      require_confirmation!
+      EvasionDetection.review!(current_user, params)
+      render_json_dump(success: true)
+    end
+
     def suspension_registry
       check_investigation!("suspensions")
       render_json_dump(SuspensionRegistry.page(params[:q].to_s.first(100), positive_integer_value(params[:before_id])))
